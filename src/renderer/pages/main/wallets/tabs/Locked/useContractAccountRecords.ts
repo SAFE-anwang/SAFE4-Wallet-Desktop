@@ -232,7 +232,7 @@ export default function useContractAccountRecords({
       total: page.scope === pageScope ? page.total : 0,
       current,
       pageSize,
-      pageSizeOptions: [40, 80],
+      pageSizeOptions: [40, 80  /** ,120 */],
       showSizeChanger: true,
       onChange: (nextPage: number, nextSize: number) => {
         setCurrent(nextSize === pageSize ? nextPage : 1);

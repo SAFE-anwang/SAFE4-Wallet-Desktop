@@ -1,6 +1,6 @@
-import { Alert, Empty, List } from 'antd';
+import { Alert, Button, Empty, List } from 'antd';
 import { Contract } from 'ethers';
-import { ReactElement, useMemo } from 'react';
+import { ReactElement, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccountRecord } from '../../../../../structs/AccountManager';
 import {
@@ -67,6 +67,10 @@ export default function AccountRecordListView({
   onLinearAddLockDays?: (groupKey: string, records: AccountRecord[]) => void;
 }) {
   const { t } = useTranslation();
+  const [showErrorDetail, setShowErrorDetail] = useState(false);
+  useEffect(() => {
+    setShowErrorDetail(false);
+  }, [error]);
   const blockNumber = useBlockNumber();
   const timestamp = useTimestamp();
   const supernodeAddresses = useSupernodeAddresses();
@@ -132,7 +136,37 @@ export default function AccountRecordListView({
   return (
     <>
       {error && (
-        <Alert style={{ marginTop: '10px' }} type="error" message={error} />
+        <Alert
+          style={{ marginTop: '10px' }}
+          type="error"
+          showIcon
+          message="网络异常，通过合约加载数据失败"
+          action={
+            <Button
+              type="link"
+              size="small"
+              onClick={() => setShowErrorDetail((previous) => !previous)}
+            >
+              {showErrorDetail ? '收起详情' : '错误详情'}
+            </Button>
+          }
+          description={
+            showErrorDetail ? (
+              <pre
+                style={{
+                  margin: 0,
+                  maxHeight: '200px',
+                  overflow: 'auto',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-all',
+                  fontSize: '12px',
+                }}
+              >
+                {error}
+              </pre>
+            ) : undefined
+          }
+        />
       )}
       {content}
     </>

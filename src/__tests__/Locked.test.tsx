@@ -348,7 +348,7 @@ test.each([
     mockBlock++;
     rerender(<Locked />);
     await waitFor(() =>
-      expect(screen.getByText('RPC unavailable')).toBeTruthy(),
+      expect(screen.getByText('网络异常，通过合约加载数据失败')).toBeTruthy(),
     );
     expect(screen.getByTestId('loading').textContent).toBe('false');
     expect(ids()).toEqual([2, 1]);
@@ -835,7 +835,7 @@ test('frozen records wait for the first complete node snapshot and show errors w
   rerender(<Locked />);
   expect(ids()).toEqual([]);
   expect(screen.queryByTestId('loading')).toBeNull();
-  expect(screen.getByText('Nodes unavailable')).toBeTruthy();
+  expect(screen.getByText('网络异常，通过合约加载数据失败')).toBeTruthy();
   mockSupernodeState = { addresses: [], loading: false, ready: true };
   rerender(<Locked />);
   expect(ids()).toEqual([2]);

@@ -1,15 +1,14 @@
 
 
-import { CopyOutlined, NumberOutlined } from "@ant-design/icons"
-import { Alert, Badge, Button, Col, Divider, Modal, Row, Typography, message } from "antd"
+import { NumberOutlined } from "@ant-design/icons"
+import { Alert, Badge, Button, Col, Divider, Modal, Row, Typography } from "antd"
 import { useTranslation } from "react-i18next";
 import { useApplicationWalletUpdate } from "../../../../state/application/hooks";
 import { useDispatch } from "react-redux";
 import { applicationUpdateWalletUpdateIgore } from "../../../../state/application/action";
 import { useMemo } from "react";
-import copy from "copy-to-clipboard";
 
-const { Title, Text, Link } = Typography;
+const { Title, Text, Link,Paragraph } = Typography;
 
 
 export default ({
@@ -41,18 +40,6 @@ export default ({
   const cancel = () => {
     setOpenVersionModal(false);
     dispatch(applicationUpdateWalletUpdateIgore(true));
-  }
-
-  const copyDownloadUrl = () => {
-    const url = walletUpdate.latestWallet?.url;
-    if (!url) {
-      return;
-    }
-    if (copy(url)) {
-      message.success("下载链接已复制");
-    } else {
-      message.error("复制失败，请手动选择链接复制");
-    }
   }
 
   return <>
@@ -91,9 +78,17 @@ export default ({
                 <Text type="secondary">下载链接</Text>
                 {
                   walletUpdate.latestWallet.url &&
-                  <Button size="small" type="text" icon={<CopyOutlined />} onClick={copyDownloadUrl}>
-                    复制链接
-                  </Button>
+                  <Paragraph
+                    style={{ float: "right", marginBottom: 0 }}
+                    copyable={{
+                      text: walletUpdate.latestWallet.url,
+                      icon: [
+                        <span style={{ fontSize: "13px" }}>复制链接</span>,
+                        <span style={{ fontSize: "13px" }}>已复制</span>,
+                      ],
+                      tooltips: ["复制下载链接", "已复制"],
+                    }}
+                  />
                 }
               </div>
               <div style={{ marginTop: "4px", wordBreak: "break-all" }}>
