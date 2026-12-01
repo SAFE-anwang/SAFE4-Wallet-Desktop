@@ -1,12 +1,13 @@
 
 
-import { NumberOutlined } from "@ant-design/icons"
-import { Alert, Badge, Button, Col, Divider, Modal, Row, Typography } from "antd"
+import { CopyOutlined, NumberOutlined } from "@ant-design/icons"
+import { Alert, Badge, Button, Col, Divider, Modal, Row, Typography, message } from "antd"
 import { useTranslation } from "react-i18next";
 import { useApplicationWalletUpdate } from "../../../../state/application/hooks";
 import { useDispatch } from "react-redux";
 import { applicationUpdateWalletUpdateIgore } from "../../../../state/application/action";
 import { useMemo } from "react";
+import copy from "copy-to-clipboard";
 
 const { Title, Text, Link } = Typography;
 
@@ -42,6 +43,18 @@ export default ({
     dispatch(applicationUpdateWalletUpdateIgore(true));
   }
 
+  const copyDownloadUrl = () => {
+    const url = walletUpdate.latestWallet?.url;
+    if (!url) {
+      return;
+    }
+    if (copy(url)) {
+      message.success("下载链接已复制");
+    } else {
+      message.error("复制失败，请手动选择链接复制");
+    }
+  }
+
   return <>
     <Modal title="版本更新" open={openVersionModal} footer={null} destroyOnClose onCancel={cancel}>
       <Divider />
@@ -74,12 +87,22 @@ export default ({
         <Col span={24}>
           {
             walletUpdate.latestWallet && <>
-              <Text type="secondary">下载链接</Text><br />
-              <Link onClick={() => walletUpdate.latestWallet && window.open(walletUpdate.latestWallet.url)}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                <Text type="secondary">下载链接</Text>
                 {
-                  walletUpdate.latestWallet.url
+                  walletUpdate.latestWallet.url &&
+                  <Button size="small" type="text" icon={<CopyOutlined />} onClick={copyDownloadUrl}>
+                    复制链接
+                  </Button>
                 }
-              </Link>
+              </div>
+              <div style={{ marginTop: "4px", wordBreak: "break-all" }}>
+                <Link onClick={() => walletUpdate.latestWallet && window.open(walletUpdate.latestWallet.url)}>
+                  {
+                    walletUpdate.latestWallet.url
+                  }
+                </Link>
+              </div>
               <Alert style={{ marginTop: "5px" }} type="info" message={"下载最新钱包后,关闭钱包程序,运行新版本安装文件即可."} />
             </>
           }
