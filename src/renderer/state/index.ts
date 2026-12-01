@@ -7,6 +7,7 @@ import transactions from './transactions/reducer';
 import audit from './audit/reducer';
 import proposals from './proposals/reducer';
 import dApp from './dApp/reducer';
+import assets from './assets/reducer';
 
 
 const store = configureStore({
@@ -17,7 +18,8 @@ const store = configureStore({
     transactions,
     audit,
     proposals,
-    dApp
+    dApp,
+    assets
   }
 })
 

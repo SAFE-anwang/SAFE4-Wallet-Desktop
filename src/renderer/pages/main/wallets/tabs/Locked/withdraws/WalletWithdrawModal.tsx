@@ -1,7 +1,7 @@
 import { Divider, Modal, Typography } from "antd";
 import { useCallback, useState } from "react";
 import WalletWithdrawModalInput from "./WalletWithdrawModal-Input";
-import { AccountRecord } from "../../../../structs/AccountManager";
+import { AccountRecord } from "../../../../../../structs/AccountManager";
 import { useTranslation } from "react-i18next";
 import { Contract } from "ethers";
 

@@ -1,15 +1,15 @@
 import { Alert, Button, Col, Divider, Modal, Row, Typography } from "antd"
-import { AccountRecord } from "../../../../structs/AccountManager"
+import { AccountRecord } from "../../../../../../structs/AccountManager"
 import { CurrencyAmount } from "@uniswap/sdk";
 import { CheckCircleFilled, CheckCircleTwoTone, CloseCircleFilled, CloseCircleTwoTone, RetweetOutlined, SyncOutlined } from "@ant-design/icons";
 import { useState } from "react";
-import { TxExecuteStatus } from "../../safe3/Safe3";
-import Safescan, { SafescanComponentType } from "../../../components/Safescan";
+import { TxExecuteStatus } from "../../../../safe3/Safe3";
+import Safescan, { SafescanComponentType } from "../../../../../components/Safescan";
 import { Contract, ethers } from "ethers";
 import { useWeb3React } from "@web3-react/core";
-import { useWalletsActiveAccount } from "../../../../state/wallets/hooks";
-import EstimateTx from "../../../../utils/EstimateTx";
-import { useTransactionAdder } from "../../../../state/transactions/hooks";
+import { useWalletsActiveAccount } from "../../../../../../state/wallets/hooks";
+import EstimateTx from "../../../../../../utils/EstimateTx";
+import { useTransactionAdder } from "../../../../../../state/transactions/hooks";
 
 const { Text } = Typography;
 

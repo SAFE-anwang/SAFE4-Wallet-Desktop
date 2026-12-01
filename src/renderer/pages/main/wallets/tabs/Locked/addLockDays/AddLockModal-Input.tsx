@@ -1,19 +1,23 @@
 import { Alert, Button, Col, Divider, Input, InputNumber, Row, Typography } from "antd"
-import { AccountRecord } from "../../../../../structs/AccountManager"
-import { useBlockNumber, useTimestamp } from "../../../../../state/application/hooks";
-import { DateTimeFormat } from "../../../../../utils/DateUtils";
+import { AccountRecord } from "../../../../../../structs/AccountManager"
+import { useBlockNumber, useTimestamp } from "../../../../../../state/application/hooks";
+import { DateTimeFormat } from "../../../../../../utils/DateUtils";
 import { LockOutlined } from "@ant-design/icons";
 import { useMemo, useState } from "react";
 import { JSBI } from "@uniswap/sdk";
-import { EmptyContract } from "../../../../../constants/SystemContracts";
+import { EmptyContract } from "../../../../../../constants/SystemContracts";
 import { useTranslation } from "react-i18next";
-import { useAccountManagerContract, useBatchLockOneCentContract, useBatchLockTenCentsContract } from "../../../../../hooks/useContracts";
+import { useAccountManagerContract, useBatchLockOneCentContract, useBatchLockTenCentsContract } from "../../../../../../hooks/useContracts";
 import { useWeb3React } from "@web3-react/core";
 import { ethers } from "ethers";
-import EstimateTx from "../../../../../utils/EstimateTx";
-import { useWalletsActiveAccount } from "../../../../../state/wallets/hooks";
-import useTransactionResponseRender from "../../../../components/useTransactionResponseRender";
-import { useTransactionAdder } from "../../../../../state/transactions/hooks";
+import EstimateTx from "../../../../../../utils/EstimateTx";
+import { useWalletsActiveAccount } from "../../../../../../state/wallets/hooks";
+import useTransactionResponseRender from "../../../../../components/useTransactionResponseRender";
+import { useTransactionAdder } from "../../../../../../state/transactions/hooks";
+import { useDispatch } from "react-redux";
+import { assetsAddPendingAccountRecord } from "../../../../../../state/assets/actions";
+import { toPendingAccountRecordSnapshot } from "../../../../../../state/assets/reducer";
+import { AppDispatch } from "../../../../../../state";
 
 const { Text } = Typography;
 
@@ -66,6 +70,7 @@ export default ({
     setErr
   } = useTransactionResponseRender();
   const addTransaction = useTransactionAdder();
+  const dispatch = useDispatch<AppDispatch>();
 
   const goNext = async () => {
     let _addLockDayError;
@@ -121,6 +126,15 @@ export default ({
               value: "0"
             }
           });
+          dispatch(
+            assetsAddPendingAccountRecord({
+              chainId,
+              id: selectedAccountRecord.id,
+              accountRecord: toPendingAccountRecordSnapshot(selectedAccountRecord),
+              action: "addLockDays",
+              timestamp: Date.now(),
+            })
+          );
           setTxHash(hash);
         } catch (err) {
           setErr(err)

@@ -4,7 +4,7 @@ import { LeftOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { CurrencyAmount, JSBI } from '@uniswap/sdk';
 import { ethers } from 'ethers';
-import { useActiveAccountChildWallets, useETHBalances, useWalletsActiveAccount, useWalletsActiveWallet} from '../../../../state/wallets/hooks';
+import { useActiveAccountChildWallets, useETHBalances, useWalletsActiveAccount, useWalletsActiveWallet } from '../../../../state/wallets/hooks';
 import { useMasternodeStorageContract, useMulticallContract, useSupernodeStorageContract } from '../../../../hooks/useContracts';
 import RegisterModalConfirm from './RegisterModal-Confirm';
 import NumberFormat from '../../../../utils/NumberFormat';
@@ -178,7 +178,7 @@ export default () => {
       }
       CallMulticallAggregate(multicallContract, [
         addrExistCall, addrIsFounderCall, addrExistInSupernodesCall, addrIsSupernodeFounderCall,
-        isValidEncodeCall, getIDsByEnodeCall , enodeExistInSupernodesCall
+        isValidEncodeCall, getIDsByEnodeCall, enodeExistInSupernodesCall
       ], () => {
         const addrExistsInMasternodes: boolean = addrExistCall.result;
         const addrExistsInSupernodes: boolean = addrExistInSupernodesCall.result;
@@ -306,7 +306,7 @@ export default () => {
     ) {
       const nodeAddress = registerParams.address;
       const { path } = activeAccountChildWallets.wallets[nodeAddress];
-      const privateKey = await window.electron.wallet.drivePkByPath( wallet.address , path );
+      const privateKey = await window.electron.wallet.drivePkByPath(wallet.address, path);
       setNodeAddress(nodeAddress);
       setNodeAddressPrivateKey(privateKey);
       setOpenSSH2CMDTerminalNodeModal(true);
@@ -419,6 +419,7 @@ export default () => {
                         ...inputErrors,
                         address: undefined
                       })
+                      console.log("选择的子钱包地址:", value);
                     }}
                     value={registerParams.address}
                   />

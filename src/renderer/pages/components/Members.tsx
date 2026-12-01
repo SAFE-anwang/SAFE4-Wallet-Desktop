@@ -10,7 +10,7 @@ import { useBlockNumber, useTimestamp } from "../../state/application/hooks";
 import { DateTimeFormat } from "../../utils/DateUtils";
 import { LockOutlined, UnlockOutlined, ClockCircleOutlined } from "@ant-design/icons";
 import { useWalletsActiveAccount } from "../../state/wallets/hooks";
-import AddLockModal from "../main/wallets/tabs/Locked/AddLockModal";
+import AddLockModal from "../main/wallets/tabs/Locked/addLockDays/AddLockModal";
 
 const { Text } = Typography;
 

@@ -1,14 +1,14 @@
 import { Alert, Button, Col, Divider, Modal, Row, Typography } from "antd";
 import { useState } from "react";
-import { AccountRecord } from "../../../../structs/AccountManager";
+import { AccountRecord } from "../../../../../../structs/AccountManager";
 import { useTranslation } from "react-i18next";
 import { useWeb3React } from "@web3-react/core";
-import { useWalletsActiveAccount } from "../../../../state/wallets/hooks";
-import { useTransactionAdder } from "../../../../state/transactions/hooks";
+import { useWalletsActiveAccount } from "../../../../../../state/wallets/hooks";
+import { useTransactionAdder } from "../../../../../../state/transactions/hooks";
 import { RetweetOutlined } from "@ant-design/icons";
 import { Contract, ethers } from "ethers";
-import useTransactionResponseRender from "../../../components/useTransactionResponseRender";
-import EstimateTx from "../../../../utils/EstimateTx";
+import useTransactionResponseRender from "../../../../../components/useTransactionResponseRender";
+import EstimateTx from "../../../../../../utils/EstimateTx";
 
 const { Text } = Typography;
 

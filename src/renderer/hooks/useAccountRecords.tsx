@@ -1,265 +1,376 @@
-import React, { useEffect, useRef, useState } from "react";
-import { useBlockNumber } from "../state/application/hooks";
-import { useWalletsActiveAccount } from "../state/wallets/hooks";
-import { useAccountManagerContract, useMulticallContract, useSupernodeVoteContract } from "./useContracts";
-import { CallMulticallAggregateContractCall, SyncCallMulticallAggregate } from "../state/multicall/CallMulticallAggregate";
-import { BigNumber } from "ethers";
-import { AccountRecord, formatAccountRecord, formatRecordUseInfo } from "../structs/AccountManager";
-import { Progress, Space, Tooltip, Typography } from "antd";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useWeb3React } from '@web3-react/core';
+import { BigNumber, Contract } from 'ethers';
+import { Progress, Tooltip, Typography } from 'antd';
+import { useBlockNumber } from '../state/application/hooks';
+import { useWalletsActiveAccount } from '../state/wallets/hooks';
+import {
+  useAccountManagerContract,
+  useMulticallContract,
+  useSupernodeVoteContract,
+} from './useContracts';
+import { CallMulticallAggregateContractCall } from '../state/multicall/CallMulticallAggregate';
+import {
+  AccountRecord,
+  formatAccountRecord,
+  formatRecordUseInfo,
+} from '../structs/AccountManager';
+import { SystemContract } from '../constants/SystemContracts';
+import { BatchLockContract } from '../constants/BatchLockContract';
+
+// 单次 getTotalIDs / getVotedIDs4Voter Call 最多返回的 ID 数。
+const CONTRACT_GET_IDS_MAX = 100;
+// 每个 aggregate 聚合的 ID Call 数：10 个 Call × 100 个 ID = 1000 个 ID。
+const AGGREGATE_IDS_CALLS = 10;
+// 每个 aggregate 处理的锁仓记录数，单位是“记录”而不是 Call：
+// - 普通锁仓合约：每条记录需要 getRecordByID + getRecordUseInfo 两个 Call，
+//   所以 100 条记录会聚合 200 个 Call；
+// - 小额锁仓合约：每条记录只需要 getRecordByID 一个 Call，
+//   所以 100 条记录只聚合 100 个 Call。
+const AGGREGATE_ACCOUNT_RECORDS = 100;
 
 export enum AccountRecordUseType {
-  Total = "getTotalAmount",
-  Voted = "getVotedIDs4Voter",
+  Total = 'getTotalAmount',
+  Voted = 'getVotedIDs4Voter',
+}
+
+interface AccountRecordsResult {
+  activeAccount: string;
+  accountRecords: AccountRecord[] | undefined;
+  loading: boolean;
+  totalIdCount: number | undefined;
+  totalIds: number[] | undefined;
+  error?: string;
 }
 
 const { Text } = Typography;
 
-const Max_Limit = {
-  getTotalIDs: 100,
-};
-
-export default ({
-  type
-}: {
-  type: AccountRecordUseType
-}): {
-  result: {
-    activeAccount: string;
-    accountRecords: AccountRecord[] | undefined;
-    loading: boolean;
-    totalIdCount: number | undefined;
-    totalIds: number[] | undefined;
-  };
-  Render: () => JSX.Element;
-} => {
+export default (options: {
+  type: AccountRecordUseType;
+  enabled?: boolean;
+  contract?: Contract | null;
+}) => {
+  const { type, enabled = true } = options;
   const activeAccount = useWalletsActiveAccount();
-  const accountManagerContract = useAccountManagerContract();
+  const { chainId, provider } = useWeb3React();
+  const defaultAccountManager = useAccountManagerContract();
+  // An explicit undefined contract waits for the selected contract to become ready.
+  const accountManagerContract = Object.prototype.hasOwnProperty.call(
+    options,
+    'contract',
+  )
+    ? options.contract
+    : defaultAccountManager;
+  const targetAddress = accountManagerContract?.address.toLowerCase();
+  const normal = targetAddress === SystemContract.AccountManager.toLowerCase();
+  const small = Object.values(BatchLockContract[chainId ?? -1] ?? {}).some(
+    (address) => address.toLowerCase() === targetAddress,
+  );
+  let contractError: string | undefined;
+  if (enabled && accountManagerContract) {
+    if (!normal && !small) {
+      contractError = '不支持的锁仓合约地址';
+    } else if (type === AccountRecordUseType.Voted && !normal) {
+      contractError = '投票记录仅支持普通锁仓合约';
+    }
+  }
   const supernodeVoteContract = useSupernodeVoteContract();
   const multicallContract = useMulticallContract();
   const blockNumber = useBlockNumber();
-
-  const [result, setResult] = useState<{
-    activeAccount: string;
-    accountRecords: AccountRecord[] | undefined;
-    loading: boolean;
-    totalIdCount: number | undefined;
-    totalIds: number[] | undefined;
-  }>({
-    activeAccount,
-    accountRecords: undefined,
-    loading: true,
-    totalIdCount: undefined,
-    totalIds: undefined,
-  });
-
-  const lastAccountRef = useRef<string | undefined>(undefined);
-  const isUnmountedRef = useRef(false);
-  const isLoadingRef = useRef(false);
+  const scope = useMemo(
+    () => ({
+      activeAccount,
+      chainId,
+      provider,
+      type,
+      enabled,
+      accountManagerContract,
+      normal,
+      contractError,
+      supernodeVoteContract,
+      multicallContract,
+    }),
+    [
+      activeAccount,
+      chainId,
+      provider,
+      type,
+      enabled,
+      accountManagerContract,
+      normal,
+      contractError,
+      supernodeVoteContract,
+      multicallContract,
+    ],
+  );
+  const empty = useMemo<AccountRecordsResult>(
+    () => ({
+      activeAccount: scope.activeAccount,
+      accountRecords: undefined,
+      loading:
+        scope.enabled &&
+        !scope.contractError &&
+        !!scope.activeAccount &&
+        !!scope.accountManagerContract &&
+        !!scope.multicallContract &&
+        (scope.type !== AccountRecordUseType.Voted ||
+          !!scope.supernodeVoteContract),
+      totalIdCount: undefined,
+      totalIds: undefined,
+      error: scope.contractError,
+    }),
+    [scope],
+  );
+  const [snapshot, setSnapshot] = useState<{
+    scope: typeof scope;
+    result: AccountRecordsResult;
+  }>({ scope, result: empty });
+  const [progress, setProgress] = useState<{
+    synced: number;
+    total?: number;
+    percent: number;
+  }>({ synced: 0, percent: 0 });
+  const currentScope = snapshot.scope === scope;
+  const displayedProgress = currentScope ? progress.percent : 0;
+  const syncedCount = currentScope ? progress.synced : 0;
+  const totalCount = currentScope ? progress.total : undefined;
+  const refreshRef = useRef<() => void>(() => {});
+  // A background refresh must never shrink or clear what is already displayed.
+  const hasDisplayedDataRef = useRef(false);
+  hasDisplayedDataRef.current =
+    snapshot.scope === scope &&
+    (snapshot.result.accountRecords?.length ?? 0) > 0;
 
   useEffect(() => {
-    return () => {
-      isUnmountedRef.current = true;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!blockNumber || !activeAccount || !accountManagerContract || !multicallContract || !supernodeVoteContract || !supernodeVoteContract.callStatic) return;
-    const accountChanged = lastAccountRef.current !== activeAccount;
-    // 如果正在加载，且账户未变，不重新执行（防止中途 blockNumber 变更打断加载）
-    if (isLoadingRef.current && !accountChanged) {
-      console.log("[useAccountRecords]-正在加载，且账户未变，不重新执行...")
-      return;
-    }
-    const shutdown = () => {
-      return isUnmountedRef.current || lastAccountRef.current != activeAccount;
-    }
-    isLoadingRef.current = true;
-    lastAccountRef.current = activeAccount;
-
-    const count = async function () {
+    const {
+      activeAccount: address,
+      accountManagerContract: manager,
+      normal: hasUseInfo,
+      contractError: unsupported,
+      multicallContract: multicall,
+      supernodeVoteContract: voteContract,
+      enabled: isEnabled,
+      type: recordType,
+    } = scope;
+    let cancelled = false;
+    let loading = false;
+    const update = (patch: Partial<AccountRecordsResult>) => {
+      if (cancelled) {
+        return;
+      }
+      setSnapshot((previous) => ({
+        scope,
+        result: {
+          ...(previous.scope === scope ? previous.result : empty),
+          ...patch,
+        },
+      }));
+    };
+    // Await the RPC directly so a rejected aggregate always reaches the error handler.
+    const aggregate = async (calls: CallMulticallAggregateContractCall[]) => {
+      if (!multicall || cancelled || calls.length === 0) {
+        return;
+      }
+      const encoded = calls.map((call) => [
+        call.contract.address,
+        call.contract.interface.encodeFunctionData(
+          call.functionName,
+          call.params,
+        ),
+      ]);
+      const data = await multicall.callStatic.aggregate(encoded);
+      const raws = data.returnData ?? data[1];
+      calls.forEach((call, index) => {
+        const decoded = call.contract.interface.decodeFunctionResult(
+          call.functionName,
+          raws[index],
+        );
+        call.result = decoded.length === 1 ? decoded[0] : decoded;
+      });
+    };
+    const refresh = async () => {
+      if (
+        loading ||
+        cancelled ||
+        !isEnabled ||
+        unsupported ||
+        !address ||
+        !manager ||
+        !multicall ||
+        (recordType === AccountRecordUseType.Voted && !voteContract)
+      ) {
+        return;
+      }
+      loading = true;
+      // The first load streams batches for a fast first paint; later refreshes
+      // accumulate in the background and replace the list atomically.
+      const streamDetails = !hasDisplayedDataRef.current;
+      update({ loading: true, error: undefined });
+      setProgress({ synced: 0, percent: 0 });
       try {
-        setResult({
-          activeAccount,
-          accountRecords: undefined,
-          loading: true,
-          totalIdCount: undefined,
-          totalIds: undefined,
-        });
-
-        let totalIdCount = undefined;
-        if (type == AccountRecordUseType.Total) {
-          // 从合约查询一共有多少条锁仓记录..
-          const [_totalAmount, _totalIdCount] = await accountManagerContract.getTotalAmount(activeAccount);
-          totalIdCount = _totalIdCount.toNumber();
-        } else if (type == AccountRecordUseType.Voted) {
-          // 从超级节点投票合约查询用户的投票锁仓..
-          const calls: CallMulticallAggregateContractCall[] = [{
-            contract: supernodeVoteContract,
-            functionName: "getVotedIDNum4Voter",
-            params: [activeAccount],
-          }];
-          await SyncCallMulticallAggregate(multicallContract, calls);
-          totalIdCount = calls[0].result.toNumber();
-        }
-        if (shutdown()) {
-          console.log("[useAccountRecors] 组件已卸载|账户变更,停止任务...")
+        const idsContract =
+          recordType === AccountRecordUseType.Total ? manager : voteContract!;
+        const totalIdCount =
+          recordType === AccountRecordUseType.Total
+            ? (await manager.callStatic.getTotalAmount(address))[1].toNumber()
+            : (
+                await idsContract.callStatic.getVotedIDNum4Voter(address)
+              ).toNumber();
+        if (cancelled) {
           return;
         }
-        setResult({
-          activeAccount,
-          accountRecords: undefined,
-          loading: true,
-          totalIdCount,
-          totalIds: undefined,
-        });
-
-        // --- 获取全部 IDs ---
-        let batchSize = Max_Limit.getTotalIDs; // 100
-        let multiCallCount = 10;
-        let totalBatches = Math.ceil(totalIdCount / (batchSize * multiCallCount));
-        const getAllIdMultiPromises: Promise<void>[] = [];
+        setProgress({ synced: 0, total: totalIdCount, percent: 0 });
         const allIDs: number[] = [];
-
-        for (let i = 0; i < totalBatches; i++) {
-          const getTotalIDsCalls: CallMulticallAggregateContractCall[] = [];
-          for (let j = 0; j < multiCallCount; j++) {
-            const offset = i * batchSize * multiCallCount + j * batchSize;
-            if (offset >= totalIdCount) break;
-            const limit = Math.min(batchSize, totalIdCount - offset);
-            let functionName = "getTotalIDs";
-            let contract = accountManagerContract;
-            if (type == AccountRecordUseType.Total) {
-              functionName = "getTotalIDs";
-            } else if (type == AccountRecordUseType.Voted) {
-              functionName = "getVotedIDs4Voter";
-              contract = supernodeVoteContract;
-            }
-            getTotalIDsCalls.push({
-              contract,
-              functionName,
-              params: [activeAccount, offset, limit],
-            });
-          }
-          getAllIdMultiPromises.push(
-            (async () => {
-              await SyncCallMulticallAggregate(multicallContract, getTotalIDsCalls);
-              getTotalIDsCalls.forEach((call) => {
-                if (call.result && Array.isArray(call.result)) {
-                  allIDs.push(...call.result.map((bn: BigNumber) => bn.toNumber()));
-                }
-              });
-              console.log("[useAccountRecords]-|...allIDs...|", allIDs.length);
-            })()
-          );
-        }
-        await Promise.all(getAllIdMultiPromises);
-        if (shutdown()) {
-          console.log("[useAccountRecors] 组件已卸载|账户变更,停止任务...")
-          return;
-        }
-        setResult({
-          activeAccount,
-          accountRecords: undefined,
-          loading: true,
-          totalIdCount,
-          totalIds: allIDs.sort((id0, id1) => id1 - id0),
-        });
-
-        // --- 获取详情 ---
-        const batchSizeDetail = 100;
-        const maxConcurrent = 5;
-
-        let _Account_Records_: AccountRecord[] = [];
-        for (let i = 0; i < allIDs.length; i += batchSizeDetail * maxConcurrent) {
-          if (shutdown()) {
-            console.log("[useAccountRecors] 组件已卸载|账户变更,停止任务...")
+        for (
+          let offset = 0;
+          offset < totalIdCount;
+          offset += CONTRACT_GET_IDS_MAX * AGGREGATE_IDS_CALLS
+        ) {
+          if (cancelled) {
             return;
           }
-          const sliceBatches = allIDs.slice(i, i + batchSizeDetail * maxConcurrent);
-          const multiCallPromises: Promise<any>[] = [];
-
-          for (let j = 0; j < sliceBatches.length; j += batchSizeDetail) {
-            const batchIDs = sliceBatches.slice(j, j + batchSizeDetail);
-            const calls: CallMulticallAggregateContractCall[] = batchIDs.flatMap((id) => [
-              {
-                contract: accountManagerContract,
-                functionName: "getRecordByID",
-                params: [id],
-              },
-              {
-                contract: accountManagerContract,
-                functionName: "getRecordUseInfo",
-                params: [id],
-              },
-            ]);
-            multiCallPromises.push(
-              (async () => {
-                await SyncCallMulticallAggregate(multicallContract, calls);
-                return calls.map((call) => {
-                  const id = call.params[0];
-                  const functionName = call.functionName;
-                  if (functionName == "getRecordByID") {
-                    return { id, getRecordByID: formatAccountRecord(call.result) };
-                  }
-                  if (functionName == "getRecordUseInfo") {
-                    return { id, getRecordUseInfo: formatRecordUseInfo(call.result) };
-                  }
-                });
-              })()
+          const calls: CallMulticallAggregateContractCall[] = [];
+          for (
+            let start = offset;
+            start <
+            Math.min(
+              offset + CONTRACT_GET_IDS_MAX * AGGREGATE_IDS_CALLS,
+              totalIdCount,
             );
+            start += CONTRACT_GET_IDS_MAX
+          ) {
+            calls.push({
+              contract: idsContract,
+              functionName:
+                recordType === AccountRecordUseType.Total
+                  ? 'getTotalIDs'
+                  : 'getVotedIDs4Voter',
+              params: [
+                address,
+                start,
+                Math.min(CONTRACT_GET_IDS_MAX, totalIdCount - start),
+              ],
+            });
           }
-          const results = await Promise.all(multiCallPromises);
-          const flattenedResults = results.flat();
-          const merged = flattenedResults.reduce((acc, item) => {
-            if (!item) return acc;
-            const { id } = item;
-            if (!acc[id]) acc[id] = { id };
-            Object.assign(acc[id], item);
-            return acc;
-          }, {} as Record<number, any>);
-          const accountRecords = Object.values(merged).map((value: any) => {
-            const { getRecordByID, getRecordUseInfo } = value;
-            return { ...getRecordByID, recordUseInfo: getRecordUseInfo };
-          });
-          _Account_Records_ = _Account_Records_.concat(accountRecords);
-          setResult({
-            activeAccount,
-            accountRecords: _Account_Records_,
-            loading: _Account_Records_.length !== allIDs.length,
-            totalIdCount,
-            totalIds: allIDs,
+          // Sequential batches bound RPC load and allow cancellation between requests.
+          // eslint-disable-next-line no-await-in-loop
+          await aggregate(calls);
+          if (cancelled) {
+            return;
+          }
+          calls.forEach((call) =>
+            allIDs.push(...call.result.map((id: BigNumber) => id.toNumber())),
+          );
+        }
+        allIDs.sort((a, b) => b - a);
+        const accountRecords: AccountRecord[] = [];
+        for (
+          let offset = 0;
+          offset < allIDs.length;
+          offset += AGGREGATE_ACCOUNT_RECORDS
+        ) {
+          if (cancelled) {
+            return;
+          }
+          const functions = hasUseInfo
+            ? ['getRecordByID', 'getRecordUseInfo']
+            : ['getRecordByID'];
+          const calls: CallMulticallAggregateContractCall[] = allIDs
+            .slice(offset, offset + AGGREGATE_ACCOUNT_RECORDS)
+            .flatMap((id) =>
+              functions.map((functionName) => ({
+                contract: manager,
+                functionName,
+                params: [id],
+              })),
+            );
+          // Sequential batches bound RPC load and allow cancellation between requests.
+          // eslint-disable-next-line no-await-in-loop
+          await aggregate(calls);
+          if (cancelled) {
+            return;
+          }
+          for (let index = 0; index < calls.length; index += functions.length) {
+            accountRecords.push({
+              ...formatAccountRecord(calls[index].result),
+              recordUseInfo: hasUseInfo
+                ? formatRecordUseInfo(calls[index + 1].result)
+                : undefined,
+              contractAddress: manager.address,
+            });
+          }
+          if (streamDetails) {
+            update({
+              accountRecords: [...accountRecords],
+              totalIdCount,
+              totalIds: allIDs,
+              loading: accountRecords.length < allIDs.length,
+            });
+          }
+          setProgress({
+            synced: accountRecords.length,
+            total: totalIdCount,
+            percent: Math.ceil((accountRecords.length * 100) / allIDs.length),
           });
         }
-        isLoadingRef.current = false;
-      } catch (err) {
-        console.log("Error!!:", err);
-        isLoadingRef.current = false;
+        update({
+          accountRecords,
+          totalIdCount,
+          totalIds: allIDs,
+          loading: false,
+        });
+        setProgress({
+          synced: accountRecords.length,
+          total: totalIdCount,
+          percent: 100,
+        });
+      } catch (error) {
+        update({
+          loading: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
       } finally {
-
+        loading = false;
       }
     };
-    count();
-  }, [blockNumber, activeAccount]);
+    refreshRef.current = () => {
+      refresh();
+    };
+    setSnapshot({ scope, result: empty });
+    setProgress({ synced: 0, percent: 0 });
+    refresh();
+    return () => {
+      cancelled = true;
+    };
+  }, [scope, empty]);
 
-  const Render = () => {
-    let percent = 0;
-    if (result && result.accountRecords && result.totalIdCount) {
-      percent = Math.ceil((result.accountRecords.length * 100) / result.totalIdCount);
+  useEffect(() => {
+    if (blockNumber) {
+      refreshRef.current();
     }
-    return (
-      <>
-        <Tooltip
-          title={
-            <Text style={{ color: "white" }}>
-              同步锁仓记录:{result.accountRecords?.length} / {result.totalIdCount}
-            </Text>
-          }
-        >
-          <Progress size={24} percent={percent} type="circle" />
-        </Tooltip>
-      </>
-    );
-  };
+  }, [blockNumber]);
 
-  return { result, Render };
+  const result = snapshot.scope === scope ? snapshot.result : empty;
+  function Render() {
+    return (
+      <Tooltip
+        title={
+          <Text style={{ color: 'white' }}>
+            {result.error
+              ? `${result.error}（将自动重试）`
+              : `已同步锁仓记录: ${syncedCount} / ${totalCount ?? '—'}`}
+          </Text>
+        }
+      >
+        <Progress
+          size={24}
+          percent={displayedProgress}
+          status={result.error ? 'normal' : undefined}
+          strokeColor={result.error ? '#faad14' : undefined}
+          type="circle"
+        />
+      </Tooltip>
+    );
+  }
+  return { result, Render, refresh: () => refreshRef.current() };
 };

@@ -2,7 +2,7 @@ import { Modal } from "antd"
 import { useCallback, useState } from "react";
 import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router-dom";
-import { AccountRecord } from "../../../../../structs/AccountManager";
+import { AccountRecord } from "../../../../../../structs/AccountManager";
 import AddLockModalInput from "./AddLockModal-Input";
 import AddLockModalConfirm from "./AddLockModal-Confirm";
 import { useTranslation } from "react-i18next";
