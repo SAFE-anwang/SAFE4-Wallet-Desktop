@@ -133,9 +133,6 @@ export function formatSupernodeInfo(supernodeInfo: any) : SupernodeInfo {
         id, addr, creator, enode, isOfficial, lastRewardHeight, createHeight, updateHeight,
         state, founders, incentivePlan ,
     } = supernodeInfo;
-
-    console.log("SupernodeInfo raw:", supernodeInfo);
-
     let name = "";
     let description = "";
     try {

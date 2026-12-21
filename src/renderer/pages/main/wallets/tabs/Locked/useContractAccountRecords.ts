@@ -66,7 +66,8 @@ export default function useContractAccountRecords({
     error?: string;
   }>({ scope: pageScope, records: [], total: 0, loading: true });
 
-  const refreshBlock = current === 1 ? blockNumber : undefined;
+  const pageRef = useRef(page);
+  pageRef.current = page;
 
   useEffect(() => {
     setCurrent(1);
@@ -90,12 +91,11 @@ export default function useContractAccountRecords({
     } = request;
     const { contract: manager, multicall: multicallContract } =
       contractInstances.current;
-    setPage((previous) => ({
-      scope: pageScope,
-      records: previous.scope === pageScope ? previous.records : [],
-      total: previous.scope === pageScope ? previous.total : 0,
-      loading: true,
-    }));
+    const isSamePage = pageRef.current.scope === pageScope;
+    if (!isSamePage) {
+      // New page / search / mode / contract: clear and spin once.
+      setPage({ scope: pageScope, records: [], total: 0, loading: true });
+    }
     const load = async () => {
       if (!manager || !multicallContract || !address) {
         if (valid()) {
@@ -176,6 +176,7 @@ export default function useContractAccountRecords({
           });
         }
         if (valid()) {
+          // Same page: replace silently, keeping the previous rows until here.
           setPage({
             scope: pageScope,
             records: records.sort((a, b) => b.id - a.id),
@@ -185,13 +186,21 @@ export default function useContractAccountRecords({
         }
       } catch (cause) {
         if (valid()) {
-          setPage((previous) => ({
-            scope: pageScope,
-            records: previous.scope === pageScope ? previous.records : [],
-            total: previous.scope === pageScope ? previous.total : 0,
-            loading: false,
-            error: cause instanceof Error ? cause.message : String(cause),
-          }));
+          setPage((previous) =>
+            previous.scope === pageScope
+              ? {
+                  ...previous,
+                  loading: false,
+                  error: cause instanceof Error ? cause.message : String(cause),
+                }
+              : {
+                  scope: pageScope,
+                  records: [],
+                  total: 0,
+                  loading: false,
+                  error: cause instanceof Error ? cause.message : String(cause),
+                },
+          );
         }
       }
     };
@@ -199,7 +208,7 @@ export default function useContractAccountRecords({
     return () => {
       cancelled = true;
     };
-  }, [pageScope, refreshBlock]);
+  }, [pageScope, blockNumber]);
 
   const records = useMemo(
     () => (page.scope === pageScope ? page.records : []),
@@ -232,7 +241,7 @@ export default function useContractAccountRecords({
       total: page.scope === pageScope ? page.total : 0,
       current,
       pageSize,
-      pageSizeOptions: [40, 80  /** ,120 */],
+      pageSizeOptions: [40, 80 /** ,120 */],
       showSizeChanger: true,
       onChange: (nextPage: number, nextSize: number) => {
         setCurrent(nextSize === pageSize ? nextPage : 1);

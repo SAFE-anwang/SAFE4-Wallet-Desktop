@@ -3,8 +3,8 @@ import { Contract } from '@ethersproject/contracts'
 import { useWalletsActiveWallet } from "../state/wallets/hooks";
 import { SysContractABI, SystemContract } from "../constants/SystemContracts";
 import { useWeb3React } from "@web3-react/core";
-import { IERC20_Interface, INFT_1155_Interface, INFT_721_Interface } from "../abis";
-import { Application_Crosschain, DAppManager, MiniChefV2, Safe4NetworkChainId, SafeswapV2FactoryAddreess, SafeswapV2RouterAddress, WSAFE } from "../config";
+import { IERC20_Interface, INFT_1155_Interface, INFT_721_Interface, ISRC20_Factory_Interface } from "../abis";
+import { Application_Crosschain, DAppManager, MiniChefV2, Safe4NetworkChainId, SafeswapV2FactoryAddreess, SafeswapV2RouterAddress, SRC20LockFactory, WSAFE } from "../config";
 import ApplicationContractAbiConfig from "../constants/ApplicationContractAbiConfig";
 import { SwapV2FactoryABI, SwapV2RouterABI } from "../constants/SafeswapAbiConfig";
 import { BatchLockContract, BatchLockLevel } from "../constants/BatchLockContract";
@@ -116,6 +116,14 @@ export function useWSAFEContract(withSignerIfPossible?: boolean): Contract | nul
   const { chainId } = useWeb3React();
   if (chainId && chainId in Safe4NetworkChainId) {
     return useContract(WSAFE[chainId as Safe4NetworkChainId].address, ApplicationContractAbiConfig.WSAFEABI, withSignerIfPossible);
+  }
+  return undefined;
+}
+
+export function useSRC20LockFactoryContract(withSignerIfPossible?: boolean): Contract | null | undefined {
+  const { chainId } = useWeb3React();
+  if (chainId && chainId in Safe4NetworkChainId) {
+    return useContract(SRC20LockFactory[chainId as Safe4NetworkChainId], ISRC20_Factory_Interface, undefined);
   }
   return undefined;
 }

@@ -14,7 +14,7 @@ import AccountRecordListView, {
   AccountRecordsModeProps,
 } from '../AccountRecordListView';
 import useRecordActions from '../useRecordActions';
-import BatchAddLockDays from '../addLockDays/BatchAddLockDays';
+import SafeBatchAddLockDaysModal from '../addLockDays/SafeBatchAddLockDaysModal';
 
 const { Text } = Typography;
 
@@ -202,7 +202,7 @@ export default function ConditionalQueryModeView({
         }}
       />
       {modals}
-      <BatchAddLockDays
+      <SafeBatchAddLockDaysModal
         open={linearOpen}
         accountRecords={linearRecords}
         linear
@@ -221,7 +221,7 @@ export default function ConditionalQueryModeView({
           }
         }}
       />
-      <BatchAddLockDays
+      <SafeBatchAddLockDaysModal
         open={batchOpen}
         accountRecords={currentBatchRecords}
         presetDays={isNodeLock ? NODE_LOCK_DAYS : undefined}

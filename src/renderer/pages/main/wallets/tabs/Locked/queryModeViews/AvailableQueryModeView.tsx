@@ -1,9 +1,19 @@
-import { useEffect, useState } from 'react';
-import { Button, Col, Divider, Input, Row, Typography } from 'antd';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Button,
+  Col,
+  Divider,
+  Input,
+  Row,
+  Space,
+  Typography,
+  message,
+} from 'antd';
 import Checkbox from 'antd/es/checkbox';
 import { useTranslation } from 'react-i18next';
 import { AccountRecord } from '../../../../../../structs/AccountManager';
 import { useWalletsActiveAccount } from '../../../../../../state/wallets/hooks';
+import { ZERO } from '../../../../../../utils/CurrentAmountUtils';
 import BatchWithdrawModal from '../withdraws/BatchWithdrawModal';
 import AccountRecordListView, {
   AccountRecordsModeProps,
@@ -12,6 +22,8 @@ import useContractAccountRecords from '../useContractAccountRecords';
 import useRecordActions from '../useRecordActions';
 
 const { Text } = Typography;
+
+const MAX_SELECTED_RECORDS = 100;
 
 export default function AvailableQueryModeView({
   contract,
@@ -22,31 +34,146 @@ export default function AvailableQueryModeView({
   const account = useWalletsActiveAccount();
   const page = useContractAccountRecords({ contract, normal, available: true });
   const { actions, modals } = useRecordActions(contract);
-  const [checkedIds, setCheckedIds] = useState<number[]>([]);
+  const [selectedRecords, setSelectedRecords] = useState<
+    Record<number, AccountRecord>
+  >({});
   const [batch, setBatch] = useState<AccountRecord[]>();
   const { records, queryId } = page;
   const { current, pageSize } = page.pagination;
-  const checked = records.filter((record) => checkedIds.includes(record.id));
+  const selected = useMemo(
+    () => Object.values(selectedRecords),
+    [selectedRecords],
+  );
+  const selectedIds = useMemo(
+    () => selected.map((record) => record.id),
+    [selected],
+  );
+  const selectedAmount = useMemo(
+    () =>
+      selected
+        .reduce(
+          (total, record) => (record.amount ? total.add(record.amount) : total),
+          ZERO,
+        )
+        .toFixed(6),
+    [selected],
+  );
+  const selectedOnPage = records.filter(
+    (record) => selectedRecords[record.id],
+  ).length;
+  const allPageSelected =
+    records.length > 0 && selectedOnPage === records.length;
+  const partiallyPageSelected =
+    selectedOnPage > 0 && selectedOnPage < records.length;
+
+  const pageKey = [
+    current,
+    pageSize,
+    queryId ?? '',
+    contract?.address ?? '',
+    normal,
+    account,
+  ].join(':');
+  const previousPageRef = useRef<{ key: string; ids: number[] }>({
+    key: '',
+    ids: [],
+  });
 
   useEffect(() => {
-    setCheckedIds([]);
-  }, [records, current, pageSize, queryId]);
-
-  useEffect(() => {
+    setSelectedRecords({});
     setBatch(undefined);
-  }, [current, pageSize, queryId]);
+  }, [queryId, contract?.address, normal, account]);
+
+  useEffect(() => {
+    const previousPage = previousPageRef.current;
+    setSelectedRecords((previous) => {
+      let changed = false;
+      const next = { ...previous };
+      if (previousPage.key === pageKey) {
+        previousPage.ids.forEach((id) => {
+          if (!records.some((record) => record.id === id) && next[id]) {
+            delete next[id];
+            changed = true;
+          }
+        });
+      }
+      records.forEach((record) => {
+        if (next[record.id] && next[record.id] !== record) {
+          next[record.id] = record;
+          changed = true;
+        }
+      });
+      return changed ? next : previous;
+    });
+    previousPageRef.current = {
+      key: pageKey,
+      ids: records.map((record) => record.id),
+    };
+  }, [records, pageKey]);
+
+  const toggleRecord = (record: AccountRecord) => {
+    if (selectedRecords[record.id]) {
+      setSelectedRecords((previous) => {
+        const next = { ...previous };
+        delete next[record.id];
+        return next;
+      });
+      return;
+    }
+    if (selected.length >= MAX_SELECTED_RECORDS) {
+      message.warning(t('wallet_batch_max_selection'));
+      return;
+    }
+    setSelectedRecords((previous) => ({
+      ...previous,
+      [record.id]: record,
+    }));
+  };
+
+  const togglePage = (checked: boolean) => {
+    if (!checked) {
+      setSelectedRecords((previous) => {
+        const next = { ...previous };
+        records.forEach((record) => {
+          delete next[record.id];
+        });
+        return next;
+      });
+      return;
+    }
+    const unselectedPageRecords = records.filter(
+      (record) => !selectedRecords[record.id],
+    );
+    const remaining = Math.max(0, MAX_SELECTED_RECORDS - selected.length);
+    if (unselectedPageRecords.length > remaining) {
+      message.warning(t('wallet_batch_max_selection'));
+    }
+    if (remaining === 0) {
+      return;
+    }
+    setSelectedRecords((previous) => {
+      const next = { ...previous };
+      unselectedPageRecords.slice(0, remaining).forEach((record) => {
+        next[record.id] = record;
+      });
+      return next;
+    });
+  };
 
   const openBatch = () => {
-    const valid = checked.filter(
-      (record) =>
-        record.addr.toLowerCase() === account.toLowerCase() &&
-        record.contractAddress?.toLowerCase() ===
-          contract?.address.toLowerCase(),
-    );
+    const valid = selected
+      .filter(
+        (record) =>
+          record.addr.toLowerCase() === account.toLowerCase() &&
+          record.contractAddress?.toLowerCase() ===
+            contract?.address.toLowerCase(),
+      )
+      .sort((left, right) => right.id - left.id);
     if (valid.length) {
       setBatch(valid);
     }
   };
+
   return (
     <>
       <Row>
@@ -60,28 +187,42 @@ export default function AvailableQueryModeView({
           />
         </Col>
         <Col span={12} style={{ textAlign: 'right' }}>
-          <Checkbox
-            checked={records.length > 0 && checked.length === records.length}
-            indeterminate={
-              checked.length > 0 && checked.length < records.length
-            }
-            onClick={() =>
-              setCheckedIds(
-                checked.length === records.length
-                  ? []
-                  : records.map((record) => record.id),
-              )
-            }
-          />
-          <Text>勾选所有</Text>
-          <Divider type="vertical" />
           <Button
-            disabled={checked.length === 0 || page.loading}
+            disabled={selected.length === 0 || page.loading}
             onClick={openBatch}
           >
-            批量提现
+            {t('wallet_batch_withdraw')}
           </Button>
         </Col>
+      </Row>
+      <Row justify="end" align="middle" style={{ marginTop: '10px' }}>
+        <Space align="center">
+          <Checkbox
+            checked={allPageSelected}
+            indeterminate={partiallyPageSelected}
+            onChange={(event) => togglePage(event.target.checked)}
+          >
+            {t('wallet_batch_select_all')}
+          </Checkbox>
+          <Divider type="vertical" style={{ margin: 0 }} />
+          <Button
+            type="link"
+            size="small"
+            disabled={selected.length === 0}
+            onClick={() => setSelectedRecords({})}
+          >
+            {t('wallet_batch_cancel_all')}
+          </Button>
+          <Divider type="vertical" style={{ margin: 0 }} />
+          <Text type="secondary">
+            {t('wallet_batch_selected', {
+              selected: selected.length,
+              total: page.pagination.total,
+            })}
+          </Text>
+          <Divider type="vertical" style={{ margin: 0 }} />
+          <Text type="secondary">{selectedAmount} SAFE</Text>
+        </Space>
       </Row>
       <AccountRecordListView
         records={records}
@@ -89,16 +230,10 @@ export default function AvailableQueryModeView({
         error={page.error}
         pagination={page.pagination}
         renderType={renderType}
-        checkedIds={checkedIds}
+        checkedIds={selectedIds}
         actions={{
           ...actions,
-          checked: (record) => {
-            setCheckedIds((previous) =>
-              previous.includes(record.id)
-                ? previous.filter((id) => id !== record.id)
-                : [...previous, record.id],
-            );
-          },
+          checked: toggleRecord,
         }}
       />
       {modals}

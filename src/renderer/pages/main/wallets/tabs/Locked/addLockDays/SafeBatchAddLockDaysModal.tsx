@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Col,
   Divider,
   InputNumber,
   List,
@@ -9,13 +8,11 @@ import {
   Progress,
   Row,
   Space,
-  Tooltip,
   Typography,
 } from 'antd';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
-  LockOutlined,
   SyncOutlined,
 } from '@ant-design/icons';
 import { ethers } from 'ethers';
@@ -30,16 +27,14 @@ import { useTransactionAdder } from '../../../../../../state/transactions/hooks'
 import { assetsAddPendingAccountRecord } from '../../../../../../state/assets/actions';
 import { toPendingAccountRecordSnapshot } from '../../../../../../state/assets/reducer';
 import { AppDispatch } from '../../../../../../state';
-import {
-  useBlockNumber,
-  useTimestamp,
-} from '../../../../../../state/application/hooks';
 import EstimateTx from '../../../../../../utils/EstimateTx';
-import { DateTimeFormat } from '../../../../../../utils/DateUtils';
 import { ZERO } from '../../../../../../utils/CurrentAmountUtils';
 import Safescan, {
   SafescanComponentType,
 } from '../../../../../components/Safescan';
+import TokenLogo from '../../../../../components/TokenLogo';
+import SafeLockRecordHeader from '../components/SafeLockRecordHeader';
+import SafeLockRecordRow from '../components/SafeLockRecordRow';
 
 const { Text } = Typography;
 
@@ -54,7 +49,7 @@ interface BatchTxStatus {
   error?: string;
 }
 
-export default function BatchAddLockDays({
+export default function SafeBatchAddLockDaysModal({
   open,
   accountRecords,
   onClose,
@@ -82,8 +77,6 @@ export default function BatchAddLockDays({
   const accountManagerContract = useAccountManagerContract(true);
   const addTransaction = useTransactionAdder();
   const dispatch = useDispatch<AppDispatch>();
-  const blockNumber = useBlockNumber();
-  const timestamp = useTimestamp();
   const [days, setDays] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [failedIndex, setFailedIndex] = useState<number>();
@@ -217,6 +210,18 @@ export default function BatchAddLockDays({
     }
     run(0);
   };
+  const recordDays = (index: number) => {
+    if (linear) {
+      if (linearPreset) {
+        return daysForIndex(index);
+      }
+      return days === null ? null : daysForIndex(index);
+    }
+    if (presetDays !== undefined) {
+      return presetDays;
+    }
+    return days === null ? null : daysForIndex(index);
+  };
   const total = accountRecords.length;
   const canClose = !sending;
   let actionButton: ReactElement;
@@ -247,8 +252,17 @@ export default function BatchAddLockDays({
   return (
     <Modal
       open={open}
-      width={750}
-      title={linear ? '追加线性锁仓天数' : '批量追加锁仓天数'}
+      width={720}
+      title={
+        <Space align="center" size={8}>
+          <TokenLogo width={32} height={32} />
+          <Text strong style={{ fontSize: '22px' }}>
+            {linear
+              ? t('wallet_batch_addLockDay_linear')
+              : t('wallet_batch_addLockDay')}
+          </Text>
+        </Space>
+      }
       footer={null}
       closable={canClose}
       maskClosable={canClose}
@@ -256,72 +270,23 @@ export default function BatchAddLockDays({
         if (canClose) onClose(sent > 0);
       }}
     >
-      <Divider />
-      <Row>
-        <Col span={24}>
-          <Text style={{ float: 'right' }} type="secondary">
-            共 {total} 笔 · 合计 {totalAmount} SAFE
-          </Text>
-        </Col>
-      </Row>
-
+      <Divider style={{ marginTop: 0 }} />
+      <SafeLockRecordHeader showDays />
       <List
         size="small"
-        style={{ marginTop: '10px', maxHeight: '300px', overflowY: 'auto' }}
+        style={{ marginTop: '8px', maxHeight: '300px', overflowY: 'auto' }}
         dataSource={accountRecords}
         renderItem={(record: AccountRecord) => {
-          const locked = record.unlockHeight > blockNumber;
-          const unlockTime =
-            ((record.unlockHeight - blockNumber) * 30 + timestamp) * 1000;
           const status = statuses[record.id];
+          const index = accountRecords.indexOf(record);
           return (
-            <List.Item>
+            <List.Item style={{ paddingLeft: 0, paddingRight: 0 }}>
               <div style={{ width: '100%' }}>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: linear
-                      ? '130px 175px 90px minmax(0, 1fr)'
-                      : '130px 175px minmax(0, 1fr)',
-                    alignItems: 'center',
-                    columnGap: '12px',
-                    width: '100%',
-                  }}
-                >
-                  <Text strong style={{ textAlign: 'left' }}>
-                    ID {record.id}
-                  </Text>
-                  <div style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
-                    {locked ? (
-                      <Tooltip title={`解锁高度: ${record.unlockHeight}`}>
-                        <Text type="secondary">
-                          {DateTimeFormat(unlockTime)}
-                        </Text>
-                      </Tooltip>
-                    ) : (
-                      <Text type="success">已解锁</Text>
-                    )}
-                  </div>
-                  {linear && (
-                    <Text type="secondary" style={{ whiteSpace: 'nowrap' }}>
-                      +{daysForIndex(accountRecords.indexOf(record))} 天
-                    </Text>
-                  )}
-                  <Text
-                    strong
-                    style={{
-                      textAlign: 'right',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {locked && (
-                      <>
-                        <LockOutlined />{' '}
-                      </>
-                    )}
-                    {record.amount ? record.amount.toFixed(6) : '0.000000'} SAFE
-                  </Text>
-                </div>
+                <SafeLockRecordRow
+                  record={record}
+                  mode="addLockDays"
+                  days={recordDays(index)}
+                />
                 {status && (
                   <div style={{ marginTop: '4px' }}>
                     {status.status === 2 && (
@@ -357,6 +322,11 @@ export default function BatchAddLockDays({
           );
         }}
       />
+      <Row justify="end" style={{ marginTop: '10px' }}>
+        <Text type="secondary">
+          共 {total} 笔 · 合计 {totalAmount} SAFE
+        </Text>
+      </Row>
       <Divider style={{ margin: '12px 0' }} />
       <Text strong>
         {linear
@@ -404,6 +374,7 @@ export default function BatchAddLockDays({
           }
         />
       )}
+      <Divider style={{ margin: '12px 0' }} />
       <div style={{ marginTop: '16px', textAlign: 'right' }}>
         <Button
           style={{ marginRight: '8px' }}

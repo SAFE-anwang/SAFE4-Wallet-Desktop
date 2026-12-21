@@ -1,172 +1,77 @@
-
-import { CurrencyAmount, JSBI } from '@uniswap/sdk';
-import { Typography, Row, Col, Progress, Card, Divider, TabsProps, Tabs } from 'antd';
-import { SupernodeInfo } from '../../../structs/Supernode';
-import Members from '../../components/Members';
-import { RenderNodeState } from './Supernodes';
-import { useMulticallContract, useSupernodeVoteContract } from '../../../hooks/useContracts';
-import { useEffect, useMemo, useState } from 'react';
-import SupernodeVoters from './SupernodeVoters';
-import AddressComponent from '../../components/AddressComponent';
+import { useMemo, useState } from 'react';
+import { Alert, Card, Divider, TabsProps, Tabs } from 'antd';
 import { useTranslation } from 'react-i18next';
+import { SupernodeInfo } from '../../../structs/Supernode';
+import useSupernodeDetail from '../../../hooks/useSupernodeDetail';
+import useSupernodeVoters from '../../../hooks/useSupernodeVoters';
+import Members from '../../components/Members';
+import SupernodeBaseInfo from './SupernodeBaseInfo';
+import SupernodeVoters from './SupernodeVoters';
 
-const { Text } = Typography;
-
-export default ({
-  supernodeInfo
-}: {
-  supernodeInfo: SupernodeInfo
-}) => {
-
+export default ({ supernodeInfo }: { supernodeInfo: SupernodeInfo }) => {
   const { t } = useTranslation();
-  const supernodeVoteContract = useSupernodeVoteContract();
-  const [totalVoteAmount, setTotalVoteAmount] = useState<CurrencyAmount>();
-
-  useEffect(() => {
-    if (supernodeVoteContract) {
-      supernodeVoteContract.callStatic.getTotalAmount(supernodeInfo.addr)
-        .then(data => { setTotalVoteAmount(CurrencyAmount.ether(data)) })
-    }
-  }, [supernodeVoteContract, supernodeInfo]);
+  const [activeTab, setActiveTab] = useState('1');
+  // The list refreshes every block and hands us a snapshot, so reload the node
+  // record here instead of relying on the props staying up to date.
+  const {
+    info: syncedInfo,
+    totalVoteAmount,
+    error: detailError,
+  } = useSupernodeDetail(supernodeInfo.addr, supernodeInfo);
+  const node = syncedInfo ?? supernodeInfo;
+  const votersData = useSupernodeVoters(node.addr, {
+    // Both tabs depend on voter data: the voters table itself and the per-member
+    // vote share shown on the members tab. Keep it in sync while the modal is open.
+    autoRefresh: true,
+  });
 
   const items: TabsProps['items'] = useMemo(() => {
-    return [{
-      key: '1',
-      label: <>
-        {t("wallet_supernodes_incentiveplan_creator")} <Divider type='vertical' /> {t("wallet_supernodes_incentiveplan_members")}
-      </>,
-      children: <Members memberInfos={supernodeInfo.founders} />,
-    },
-    {
-      key: '2',
-      label: <>
-        {t("wallet_supernodes_incentiveplan_voters")}
-      </>,
-      children: <SupernodeVoters supernodeAddr={supernodeInfo.addr} />,
-    }];
-  }, [supernodeInfo.addr])
+    return [
+      {
+        key: '1',
+        label: (
+          <>
+            {t('wallet_supernodes_incentiveplan_creator')}{' '}
+            <Divider type="vertical" />{' '}
+            {t('wallet_supernodes_incentiveplan_members')}
+          </>
+        ),
+        children: (
+          <Members
+            memberInfos={node.founders}
+            // 移除合伙人的合约执行函数尚未确定，暂时隐藏操作列。
+            removable={false}
+            votersData={votersData}
+          />
+        ),
+      },
+      {
+        key: '2',
+        label: `${t('wallet_supernodes_incentiveplan_voters')}(${votersData.totalVoterCount})`,
+        children: <SupernodeVoters votersData={votersData} />,
+      },
+    ];
+  }, [node, votersData, t]);
 
-  return <>
-    <Card title={t("wallet_supernodes_detail")} style={{ width: "100%", marginTop: "50px" }}>
-      <Row>
-        <Col span={16}>
-          <Row>
-            <Col span={6}>
-              <Text type='secondary'>{t("node_id")}</Text>
-            </Col>
-            <Col span={18}>
-              <Text strong>{supernodeInfo.id}</Text>
-            </Col>
-          </Row>
-          <Row style={{ marginTop: "5px" }}>
-            <Col span={6}>
-              <Text type='secondary'>{t("node_state")}</Text>
-            </Col>
-            <Col span={18}>
-              <Text strong>{RenderNodeState(supernodeInfo.state , t)}</Text>
-            </Col>
-          </Row>
-          <Row style={{ marginTop: "5px" }}>
-            <Col span={6}>
-              <Text type='secondary'>{t("node_address")}</Text>
-            </Col>
-            <Col span={16}>
-              <Text strong>
-                <AddressComponent address={supernodeInfo.addr} qrcode copyable />
-              </Text>
-            </Col>
-          </Row>
-          <Row style={{ marginTop: "5px" }}>
-            <Col span={6}>
-              <Text type='secondary'>{t("node_name")}</Text>
-            </Col>
-            <Col span={18}>
-              <Text strong>{supernodeInfo.name}</Text>
-            </Col>
-          </Row>
-          <Row style={{ marginTop: "5px" }}>
-            <Col span={6}>
-              <Text type='secondary'>{t("node_creator")}</Text>
-            </Col>
-            <Col span={16}>
-              <Text strong>
-                <AddressComponent address={supernodeInfo.creator} qrcode copyable />
-              </Text>
-            </Col>
-          </Row>
-        </Col>
-        <Col span={8}>
-          <Text type='secondary'>{t("wallet_supernodes_incentiveplan")}</Text><br /><br />
-          <Row>
-            <Col span={10}>
-              <Text strong>{t("wallet_supernodes_incentiveplan_creator")} {supernodeInfo.incentivePlan.creator}%</Text>
-            </Col>
-            <Col span={14}>
-              <Progress percent={supernodeInfo.incentivePlan.creator} showInfo={false} />
-            </Col>
-          </Row>
-          <Row>
-            <Col span={10}>
-              <Text strong>{t("wallet_supernodes_incentiveplan_members")} {supernodeInfo.incentivePlan.partner}%</Text>
-            </Col>
-            <Col span={14}>
-              <Progress percent={supernodeInfo.incentivePlan.partner} showInfo={false} />
-            </Col>
-          </Row>
-          <Row>
-            <Col span={10}>
-              <Text strong>{t("wallet_supernodes_incentiveplan_voters")} {supernodeInfo.incentivePlan.voter}%</Text>
-            </Col>
-            <Col span={14}>
-              <Progress percent={supernodeInfo.incentivePlan.voter} showInfo={false} />
-            </Col>
-          </Row>
-        </Col>
-      </Row>
-      <Row style={{ marginTop: "5px" }}>
-        <Col span={4}>
-          <Text type='secondary'>{t("wallet_supernodes_createstake")}</Text>
-        </Col>
-        <Col span={20}>
-          <Text strong>
-            {
-              supernodeInfo.founders.reduce<CurrencyAmount>(
-                (totalFoundersAmount, founder) => totalFoundersAmount.add(founder.amount),
-                CurrencyAmount.ether(JSBI.BigInt("0"))
-              ).toFixed(6)
-            } SAFE
-          </Text>
-        </Col>
-      </Row>
-      <Row style={{ marginTop: "5px" }}>
-        <Col span={4}>
-          <Text type='secondary'>{t("wallet_supernodes_votestake")}</Text>
-        </Col>
-        <Col span={20}>
-          <Text strong>
-            {totalVoteAmount?.toFixed(6)} SAFE
-          </Text>
-        </Col>
-      </Row>
-      <Row style={{ marginTop: "5px" }}>
-        <Col span={4}>
-          <Text type='secondary'>{t("node_enode")}</Text>
-        </Col>
-        <Col span={20}>
-          <Text strong>{supernodeInfo.enode}</Text>
-        </Col>
-      </Row>
-      <Row style={{ marginTop: "5px" }}>
-        <Col span={4}>
-          <Text type='secondary'>{t("node_description")}</Text>
-        </Col>
-        <Col span={20}>
-          <Text strong>{supernodeInfo.description}</Text>
-        </Col>
-      </Row>
+  return (
+    <Card
+      title={t('wallet_supernodes_detail')}
+      style={{ width: '100%', marginTop: '50px' }}
+    >
+      {detailError && (
+        <Alert
+          style={{ marginBottom: '10px' }}
+          type="error"
+          showIcon
+          message={detailError}
+        />
+      )}
+      <SupernodeBaseInfo
+        supernodeInfo={node}
+        totalVoteAmount={totalVoteAmount}
+      />
       <Divider />
-      <Tabs defaultActiveKey="1" items={items} />
+      <Tabs activeKey={activeTab} onChange={setActiveTab} items={items} />
     </Card>
-  </>
-
-}
+  );
+};

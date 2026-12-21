@@ -2,7 +2,7 @@ import { MasternodeInfo } from "../../../structs/Masternode"
 import { CurrencyAmount, JSBI } from '@uniswap/sdk';
 import { Typography, Row, Col, Progress, Card, Divider, TabsProps, Tabs } from 'antd';
 import Members from '../../components/Members';
-import { RenderNodeState } from "../supernodes/Supernodes";
+import { RenderNodeState } from "../supernodes/NodeState";
 import AddressComponent from "../../components/AddressComponent";
 import { useTranslation } from "react-i18next";
 

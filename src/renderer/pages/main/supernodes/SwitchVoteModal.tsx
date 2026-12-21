@@ -1,13 +1,11 @@
-import { Alert, Button, Card, Col, Divider, Modal, Progress, Row, Typography } from "antd"
+import { Alert, Button, Card, Col, Divider, Modal, Row, Typography } from "antd"
 import { SupernodeInfo } from "../../../structs/Supernode";
-import { useTranslation } from "react-i18next";
-import { RenderNodeState } from "./Supernodes";
-import AddressComponent from "../../components/AddressComponent";
-import { CurrencyAmount, JSBI } from "@uniswap/sdk";
+import { CurrencyAmount } from "@uniswap/sdk";
 import { useSupernodeVoteContract } from "../../../hooks/useContracts";
 import { useEffect, useMemo, useState } from "react";
 import SupernodeListSelector from "./SupernodeListSelector";
 import VotersAccountRecords from "./SwitchVote/VotersAccountRecords";
+import SupernodeBaseInfo from "./SupernodeBaseInfo";
 import { useTransactionAdder } from "../../../state/transactions/hooks";
 import { useWalletsActiveAccount } from "../../../state/wallets/hooks";
 import { TxExecuteStatus } from "../safe3/Safe3";
@@ -26,7 +24,6 @@ export default ({
   openSwitchVoteModal: boolean,
   setOpenSwitchVoteModal: (openSwitchVoteModal: boolean) => void,
 }) => {
-  const { t } = useTranslation();
   const cancel = () => {
     setOpenSwitchVoteModal(false);
   }
@@ -148,114 +145,10 @@ export default ({
             </Button>
           }
         </>} style={{ width: "100%", marginTop: "50px" }}>
-          <Row>
-            <Col span={16}>
-              <Row>
-                <Col span={6}>
-                  <Text type='secondary'>{t("node_id")}</Text>
-                </Col>
-                <Col span={18}>
-                  <Text strong>{showSupernodeInfo.id}</Text>
-                </Col>
-              </Row>
-              <Row style={{ marginTop: "5px" }}>
-                <Col span={6}>
-                  <Text type='secondary'>{t("node_state")}</Text>
-                </Col>
-                <Col span={18}>
-                  <Text strong>{RenderNodeState(showSupernodeInfo.state, t)}</Text>
-                </Col>
-              </Row>
-              <Row style={{ marginTop: "5px" }}>
-                <Col span={6}>
-                  <Text type='secondary'>{t("node_address")}</Text>
-                </Col>
-                <Col span={16}>
-                  <Text strong>
-                    <AddressComponent address={showSupernodeInfo.addr} qrcode copyable />
-                  </Text>
-                </Col>
-              </Row>
-              <Row style={{ marginTop: "5px" }}>
-                <Col span={6}>
-                  <Text type='secondary'>{t("node_name")}</Text>
-                </Col>
-                <Col span={18}>
-                  <Text strong>{showSupernodeInfo.name}</Text>
-                </Col>
-              </Row>
-              <Row style={{ marginTop: "5px" }}>
-                <Col span={6}>
-                  <Text type='secondary'>{t("node_creator")}</Text>
-                </Col>
-                <Col span={16}>
-                  <Text strong>
-                    <AddressComponent address={showSupernodeInfo.creator} qrcode copyable />
-                  </Text>
-                </Col>
-              </Row>
-            </Col>
-            <Col span={8}>
-              <Text type='secondary'>{t("wallet_supernodes_incentiveplan")}</Text><br /><br />
-              <Row>
-                <Col span={10}>
-                  <Text strong>{t("wallet_supernodes_incentiveplan_creator")} {showSupernodeInfo.incentivePlan.creator}%</Text>
-                </Col>
-                <Col span={14}>
-                  <Progress percent={showSupernodeInfo.incentivePlan.creator} showInfo={false} />
-                </Col>
-              </Row>
-              <Row>
-                <Col span={10}>
-                  <Text strong>{t("wallet_supernodes_incentiveplan_members")} {showSupernodeInfo.incentivePlan.partner}%</Text>
-                </Col>
-                <Col span={14}>
-                  <Progress percent={showSupernodeInfo.incentivePlan.partner} showInfo={false} />
-                </Col>
-              </Row>
-              <Row>
-                <Col span={10}>
-                  <Text strong>{t("wallet_supernodes_incentiveplan_voters")} {showSupernodeInfo.incentivePlan.voter}%</Text>
-                </Col>
-                <Col span={14}>
-                  <Progress percent={showSupernodeInfo.incentivePlan.voter} showInfo={false} />
-                </Col>
-              </Row>
-            </Col>
-          </Row>
-          <Row style={{ marginTop: "5px" }}>
-            <Col span={4}>
-              <Text type='secondary'>{t("wallet_supernodes_createstake")}</Text>
-            </Col>
-            <Col span={20}>
-              <Text strong>
-                {
-                  showSupernodeInfo.founders.reduce<CurrencyAmount>(
-                    (totalFoundersAmount, founder) => totalFoundersAmount.add(founder.amount),
-                    CurrencyAmount.ether(JSBI.BigInt("0"))
-                  ).toFixed(6)
-                } SAFE
-              </Text>
-            </Col>
-          </Row>
-          <Row style={{ marginTop: "5px" }}>
-            <Col span={4}>
-              <Text type='secondary'>{t("wallet_supernodes_votestake")}</Text>
-            </Col>
-            <Col span={20}>
-              <Text strong>
-                {totalVoteAmount?.toFixed(6)} SAFE
-              </Text>
-            </Col>
-          </Row>
-          <Row style={{ marginTop: "5px" }}>
-            <Col span={4}>
-              <Text type='secondary'>{t("node_description")}</Text>
-            </Col>
-            <Col span={20}>
-              <Text strong>{showSupernodeInfo.description}</Text>
-            </Col>
-          </Row>
+          <SupernodeBaseInfo
+            supernodeInfo={showSupernodeInfo}
+            totalVoteAmount={totalVoteAmount}
+          />
           <Divider />
           {
             newSupernodeInfo && <Alert style={{ marginBottom: "20px" }} type="info" message={<>

@@ -73,7 +73,21 @@ jest.mock('../renderer/structs/AccountManager', () => ({
   formatRecordUseInfo: (value: unknown) => value,
 }));
 jest.mock(
-  '../renderer/pages/main/wallets/tabs/Locked/withdraws/WalletWithdrawModal',
+  '../renderer/pages/main/wallets/tabs/Locked/withdraws/SafeWithdrawModal',
+  () =>
+    ({
+      openWithdrawModal,
+      selectedAccountRecord,
+      accountManagerContract,
+    }: any) =>
+      openWithdrawModal ? (
+        <span data-testid="withdraw-modal">
+          {accountManagerContract.address}:{selectedAccountRecord.id}
+        </span>
+      ) : null,
+);
+jest.mock(
+  '../renderer/pages/main/wallets/tabs/Locked/withdraws/SafeWithdrawRewards',
   () =>
     ({
       openWithdrawModal,
@@ -98,7 +112,7 @@ jest.mock(
       ) : null,
 );
 jest.mock(
-  '../renderer/pages/main/wallets/tabs/Locked/addLockDays/BatchAddLockDays',
+  '../renderer/pages/main/wallets/tabs/Locked/addLockDays/SafeBatchAddLockDaysModal',
   () =>
     ({
       open,
@@ -131,7 +145,7 @@ jest.mock(
       ) : null,
 );
 jest.mock(
-  '../renderer/pages/main/wallets/tabs/Locked/addLockDays/AddLockModal',
+  '../renderer/pages/main/wallets/tabs/Locked/addLockDays/SafeAddLockDaysModal',
   () =>
     ({ openAddModal, selectedAccountRecord }: any) =>
       openAddModal ? (
@@ -329,17 +343,16 @@ test.each([
     mockBlock++;
     rerender(<Locked />);
 
-    expect(screen.getByTestId('loading').textContent).toBe('true');
+    // Silent refresh: no spinner, old rows stay until the new data arrives.
+    expect(screen.getByTestId('loading').textContent).toBe('false');
     expect(ids()).toEqual(previousIds);
     expect(screen.getByTestId('page').textContent).toBe(previousPagination);
 
     await act(async () => {
       resolveCount([0, { toNumber: () => 2 }]);
     });
-    await waitFor(() =>
-      expect(screen.getByTestId('loading').textContent).toBe('false'),
-    );
-    expect(ids()).toEqual([2, 1]);
+    await waitFor(() => expect(ids()).toEqual([2, 1]));
+    expect(screen.getByTestId('loading').textContent).toBe('false');
     expect(screen.getByTestId('page').textContent).toBe('1/2/40');
 
     mockNormal.callStatic[countMethod].mockRejectedValueOnce(
@@ -431,7 +444,7 @@ test.each([
   ['全部', 'getTotalAmount', 'getTotalIDs'],
   ['仅显示可提现', 'getAvailableAmount', 'getAvailableIDs'],
 ])(
-  'refreshes %s only on query changes or first-page block updates',
+  'refreshes %s on query changes and every-page block updates',
   async (mode, countMethod, idsMethod) => {
     mockRecreateMulticall = true;
     mockNormal.callStatic.getAvailableAmount.mockResolvedValue([
@@ -472,8 +485,11 @@ test.each([
     mockBlock++;
     mockNormal = { ...mockNormal };
     rerender(<Locked />);
+    await waitFor(() =>
+      expect(mockNormal.callStatic[countMethod]).toHaveBeenCalledTimes(4),
+    );
     expect(screen.getByTestId('page').textContent).toBe('2/90/40');
-    expect(mockNormal.callStatic[countMethod]).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('loading').textContent).toBe('false');
 
     mockAccount = '0xdef';
     rerender(<Locked />);
@@ -588,22 +604,22 @@ test('only available selection opens batch withdrawal for the current contract a
   await waitFor(() => expect(ids()).toEqual([10, 7, 4]));
   expect(screen.queryByTestId('add-modal')).toBeNull();
   fireEvent.click(screen.getByText('check-10'));
-  fireEvent.click(screen.getByText('批量提现'));
+  fireEvent.click(screen.getByText('wallet_batch_withdraw'));
   expect(screen.getByTestId('batch-modal').textContent).toBe('normal:10');
   fireEvent.click(screen.getByText('ten_cents'));
   await waitFor(() => expect(ids()).toEqual([10, 7, 4]));
   expect(screen.queryByTestId('batch-modal')).toBeNull();
-  expect((screen.getByText('批量提现') as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect(
+    (screen.getByText('wallet_batch_withdraw') as HTMLButtonElement).disabled,
+  ).toBe(true);
   fireEvent.click(screen.getByText('withdraw-10'));
   expect(screen.getByTestId('withdraw-modal').textContent).toBe('small:10');
   mockProvider = {};
   rerender(<Locked />);
   expect(screen.queryByTestId('withdraw-modal')).toBeNull();
   await waitFor(() => expect(ids()).toEqual([10, 7, 4]));
-  fireEvent.click(screen.getByText('select-all'));
-  fireEvent.click(screen.getByText('批量提现'));
+  fireEvent.click(screen.getByText('wallet_batch_select_all'));
+  fireEvent.click(screen.getByText('wallet_batch_withdraw'));
   expect(screen.getByTestId('batch-modal').textContent).toBe('small:10,7,4');
   mockChainId = 6666666;
   rerender(<Locked />);
@@ -654,7 +670,12 @@ test('new blocks keep the mode mounted and preserve the last reward on loading a
   const requests = mockNormal.callStatic.getTotalAmount.mock.calls.length;
   mockBlock++;
   rerender(<Locked />);
-  expect(mockNormal.callStatic.getTotalAmount).toHaveBeenCalledTimes(requests);
+  await waitFor(() =>
+    expect(mockNormal.callStatic.getTotalAmount).toHaveBeenCalledTimes(
+      requests + 1,
+    ),
+  );
+  expect(screen.getByTestId('loading').textContent).toBe('false');
   mockAccount = '0xdef';
   mockNormal.callStatic.getRecord0.mockReturnValue(new Promise(() => {}));
   rerender(<Locked />);
@@ -662,12 +683,59 @@ test('new blocks keep the mode mounted and preserve the last reward on loading a
   expect(screen.queryByText('挖矿奖励: 1.000000 SAFE')).toBeNull();
 });
 
+test('available selection spans pages and keeps the batch snapshot', async () => {
+  mockNormal.callStatic.getAvailableAmount.mockResolvedValue([
+    0,
+    { toNumber: () => 45 },
+  ]);
+  mockNormal.callStatic.getAvailableIDs.mockImplementation(
+    async (_account: string, start: number, count: number) =>
+      Array.from({ length: count }, (_, index) => start + index + 1),
+  );
+  render(<Locked />);
+  fireEvent.click(screen.getByText('仅显示可提现'));
+  await waitFor(() => expect(ids().length).toBe(40));
+  fireEvent.click(screen.getByText('wallet_batch_select_all'));
+  fireEvent.click(screen.getByText('next'));
+  await waitFor(() => expect(ids().length).toBe(5));
+  fireEvent.click(screen.getByText('wallet_batch_select_all'));
+  fireEvent.click(screen.getByText('wallet_batch_withdraw'));
+  expect(screen.getByTestId('batch-modal').textContent?.split(',').length).toBe(
+    45,
+  );
+});
+
+test('available selection caps at 100 and warns when a page exceeds the limit', async () => {
+  mockNormal.callStatic.getAvailableAmount.mockResolvedValue([
+    0,
+    { toNumber: () => 101 },
+  ]);
+  mockNormal.callStatic.getAvailableIDs.mockImplementation(
+    async (_account: string, start: number, count: number) =>
+      Array.from({ length: count }, (_, index) => start + index + 1),
+  );
+  render(<Locked />);
+  fireEvent.click(screen.getByText('仅显示可提现'));
+  await waitFor(() => expect(ids().length).toBe(40));
+  fireEvent.click(screen.getByText('size80'));
+  await waitFor(() => expect(ids().length).toBe(80));
+  fireEvent.click(screen.getByText('wallet_batch_select_all'));
+  fireEvent.click(screen.getByText('next'));
+  await waitFor(() => expect(ids().length).toBe(21));
+  fireEvent.click(screen.getByText('wallet_batch_select_all'));
+  expect(mockMessageWarning).toHaveBeenCalled();
+  fireEvent.click(screen.getByText('wallet_batch_withdraw'));
+  expect(screen.getByTestId('batch-modal').textContent?.split(',').length).toBe(
+    100,
+  );
+});
+
 test('a block refresh retains an open batch operation snapshot while clearing the new page selection', async () => {
   const { rerender } = render(<Locked />);
   fireEvent.click(screen.getByText('仅显示可提现'));
   await waitFor(() => expect(ids()).toEqual([10, 7, 4]));
   fireEvent.click(screen.getByText('check-10'));
-  fireEvent.click(screen.getByText('批量提现'));
+  fireEvent.click(screen.getByText('wallet_batch_withdraw'));
   expect(screen.getByTestId('batch-modal').textContent).toBe('normal:10');
   mockNormal.callStatic.getAvailableAmount.mockResolvedValue([
     0,
@@ -678,9 +746,9 @@ test('a block refresh retains an open batch operation snapshot while clearing th
   rerender(<Locked />);
   await waitFor(() => expect(ids()).toEqual([12, 11]));
   expect(screen.getByTestId('batch-modal').textContent).toBe('normal:10');
-  expect((screen.getByText('批量提现') as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect(
+    (screen.getByText('wallet_batch_withdraw') as HTMLButtonElement).disabled,
+  ).toBe(true);
 });
 
 test.each([
@@ -1305,7 +1373,7 @@ test('linear add button is not offered for the beyond three years group', () => 
   expect(screen.queryByText('追加线性锁仓天数')).toBeNull();
 });
 
-test('a batch selection is capped at 80 records', () => {
+test('a batch selection is capped at 100 records', () => {
   mockSnapshot.accountRecords = sameMonthRecords(100);
   render(<Locked />);
   fireEvent.click(screen.getByText('条件筛选'));
@@ -1313,8 +1381,8 @@ test('a batch selection is capped at 80 records', () => {
     fireEvent.click(screen.getByText(`page-${page}`));
     fireEvent.click(screen.getByText('全选'));
   }
-  expect(screen.getByText('已选 80/100')).toBeTruthy();
-  expect(screen.getByText('已选 80 笔 · 0.000000 SAFE')).toBeTruthy();
+  expect(screen.getByText('已选 100/100')).toBeTruthy();
+  expect(screen.getByText('已选 100 笔 · 0.000000 SAFE')).toBeTruthy();
 });
 
 test('linear add button is offered for the unlocked group', () => {
@@ -1329,20 +1397,18 @@ test('linear add button is offered for the unlocked group', () => {
   expect(screen.getByText('追加线性锁仓天数')).toBeTruthy();
 });
 
-test('warns when trying to select more than 80 lock records', () => {
-  mockSnapshot.accountRecords = sameMonthRecords(100);
+test('warns when trying to select more than 100 lock records', () => {
+  mockSnapshot.accountRecords = sameMonthRecords(120);
   render(<Locked />);
   fireEvent.click(screen.getByText('条件筛选'));
-  for (let page = 1; page <= 5; page += 1) {
+  for (let page = 1; page <= 7; page += 1) {
     fireEvent.click(screen.getByText(`page-${page}`));
     fireEvent.click(screen.getByText('全选'));
   }
-  expect(screen.getByText('已选 80/100')).toBeTruthy();
-  fireEvent.click(screen.getByText('page-6'));
-  fireEvent.click(screen.getByText('check-81'));
-  expect(mockMessageWarning).toHaveBeenCalledWith(
-    '最多支持80个锁仓记录进行批量追加锁仓。',
-  );
+  expect(screen.getByText('已选 100/120')).toBeTruthy();
+  fireEvent.click(screen.getByText('page-8'));
+  fireEvent.click(screen.getByText('check-113'));
+  expect(mockMessageWarning).toHaveBeenCalledWith('wallet_batch_max_selection');
 });
 
 test('node lock filters use fixed add-lock-days values', () => {

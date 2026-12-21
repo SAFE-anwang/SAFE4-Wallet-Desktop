@@ -1,5 +1,5 @@
 
-import { Typography, Row, Col, Progress, Table, Badge, Button, Space, Card, Alert, Divider, Modal, Tabs, TabsProps, Spin } from 'antd';
+import { Typography, Row, Col, Progress, Table, Button, Space, Card, Alert, Divider, Modal, Tabs, TabsProps, Spin } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWalletsActiveAccount } from '../../../state/wallets/hooks';
@@ -16,21 +16,6 @@ import { SSHConfig_Methods, SSHConfigSignal } from '../../../../main/handlers/SS
 import { SSH2ConnectConfig } from '../../../../main/SSH2Ipc';
 
 const { Title, Text } = Typography;
-
-export const RenderNodeState = (state: number, t?: any) => {
-  switch (state) {
-    case 0:
-      return <Badge status="success" text={t ? t("wallet_supernodes_state_init") : "初始化"} />
-    case 1:
-      return <Badge status="processing" text={t ? t("wallet_supernodes_state_online") : "在线"} />
-    case 2:
-      return <Badge status="error" text={<Text type='danger'>{t ? t("wallet_supernodes_state_error") : "异常"}</Text>} />
-    case 3:
-      return <Badge status="warning" text={<Text type='warning'>{t ? t("wallet_supernodes_state_forbidden") : "禁用"}</Text>} />
-    default:
-      return <Badge status="default" text={<Text type='secondary'>{t ? t("wallet_supernodes_state_unknown") : "未知"}</Text>} />
-  }
-}
 
 export function toFixedNoRound(number: number, decimalPlaces: number) {
   const str = number.toString();

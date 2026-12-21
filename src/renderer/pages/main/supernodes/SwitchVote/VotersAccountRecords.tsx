@@ -13,11 +13,13 @@ import { ZERO } from "../../../../utils/CurrentAmountUtils";
 const { Text } = Typography;
 
 export default ({
-  supernodeInfo, selectAccountRecordIdCallback, usedVotedIdsCache
+  supernodeInfo, selectAccountRecordIdCallback, usedVotedIdsCache, actionText = '转投'
 }: {
   supernodeInfo: SupernodeInfo,
   selectAccountRecordIdCallback: (checkedAccountRecordIds: number[]) => void,
-  usedVotedIdsCache: number[]
+  usedVotedIdsCache: number[],
+  // 当前操作名称：转投 / 撤票
+  actionText?: string
 }) => {
 
   const { t } = useTranslation();
@@ -189,9 +191,9 @@ export default ({
       </Checkbox>
       <Alert style={{ marginTop: "20px" }} type='info' showIcon message={
         <>
-          <Text>必须同时满足如下条件的投票锁仓记录才能进行转投</Text><br />
+          <Text>必须同时满足如下条件的投票锁仓记录才能进行{actionText}</Text><br />
           <Text>1. 投票给当前 <Text type="secondary" strong>超级节点ID:{supernodeInfo.id}<Divider type="vertical" />{supernodeInfo.name}</Text> 的锁仓</Text><br />
-          <Text>2. 满足质押时间才可以进行转投</Text><br />
+          <Text>2. 满足质押时间才可以进行{actionText}</Text><br />
         </>
       } />
       <Divider />

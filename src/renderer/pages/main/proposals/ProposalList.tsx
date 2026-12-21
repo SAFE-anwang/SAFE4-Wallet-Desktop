@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Col, Input, Row, Table, Typography } from "antd";
 import { ColumnsType } from "antd/es/table";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router-dom";
@@ -11,10 +11,18 @@ import { useWalletsActiveAccount } from "../../../state/wallets/hooks";
 import { formatProposalInfo, ProposalInfo } from "../../../structs/Proposal";
 import { DateTimeFormat } from "../../../utils/DateUtils";
 import AddressComponent from "../../components/AddressComponent";
-import { useReadedProposalIds, useUnreadProposalIds } from "../../../state/proposals/hooks";
+import { useUnreadProposalIds } from "../../../state/proposals/hooks";
+import {
+  CallMulticallAggregateContractCall,
+  SyncCallMulticallAggregate,
+} from "../../../state/multicall/CallMulticallAggregate";
 
 const { Text } = Typography;
 const Proposals_Page_Size = 10;
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export const RenderProposalState = (state: number, startPayTime: number, latestBlockTimestamp: number, t?: any) => {
   switch (state) {
@@ -61,107 +69,205 @@ export default ({
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
-  const [proposalInfos, setProposalInfos] = useState<ProposalInfo[]>();
-  const [loading, setLoading] = useState<boolean>(false);
+  const [proposalInfos, setProposalInfos] = useState<ProposalInfo[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [pageError, setPageError] = useState<string>();
+  const [refreshToken, setRefreshToken] = useState<number>(0);
   const [queryKey, setQueryKey] = useState<string>();
   const [queryKeyError, setQueryKeyError] = useState<string>();
 
-  const [pagination, setPagination] = useState<{
-    total: number | undefined
-    pageSize: number | undefined,
-    current: number | undefined,
-    pageSizeOptions: []
-  }>();
+  const [pagination, setPagination] = useState<
+    | {
+        total: number | undefined;
+        pageSize: number | undefined;
+        current: number | undefined;
+        pageSizeOptions: [];
+      }
+    | undefined
+  >({
+    total: undefined,
+    pageSize: Proposals_Page_Size,
+    current: 1,
+    pageSizeOptions: [],
+  });
+  const pageKeyRef = useRef<string>();
+  const requestIdRef = useRef(0);
+  const doSearchRef = useRef<() => void>(() => {});
   const unreadProposalIds = useUnreadProposalIds();
 
   useEffect(() => {
-    if (proposalContract) {
-      if (pagination && pagination.current != 1) {
-        // 如果已经刷新过数据且不是第一页的情况下,不自动刷新数据.
+    let cancelled = false;
+    if (!proposalContract) {
+      return undefined;
+    }
+    if (queryKey && !queryMyProposals) {
+      doSearchRef.current();
+      return undefined;
+    }
+    const applyTotal = (total: number) => {
+      if (cancelled) {
         return;
       }
-      if (queryMyProposals) {
-        // function getMineNum() external view returns (uint);
-        proposalContract.callStatic.getMineNum(activeAccount)
-          .then(data => {
-            setPagination({
-              total: data.toNumber(),
-              pageSize: Proposals_Page_Size,
-              current: 1,
-              pageSizeOptions: []
-            })
-          })
-      } else {
-        if (queryKey) {
-          doSearch();
+      setPagination((previous) => {
+        const pageSize = previous?.pageSize ?? Proposals_Page_Size;
+        const current = previous?.current ?? 1;
+        const maxPage = Math.max(1, Math.ceil(total / pageSize));
+        const nextCurrent = Math.min(current, maxPage);
+        if (
+          previous &&
+          previous.total === total &&
+          previous.current === nextCurrent &&
+          previous.pageSize === pageSize
+        ) {
+          return previous;
+        }
+        return {
+          total,
+          pageSize,
+          current: nextCurrent,
+          pageSizeOptions: [],
+        };
+      });
+      // Explicit trigger: same-page reloads stay silent.
+      setRefreshToken((token) => token + 1);
+    };
+    const handleError = (error: unknown) => {
+      if (!cancelled) {
+        setLoading(false);
+        setPageError(errorMessage(error));
+      }
+    };
+    if (queryMyProposals) {
+      // function getMineNum() external view returns (uint);
+      proposalContract.callStatic
+        .getMineNum(activeAccount)
+        .then((data: any) => applyTotal(data.toNumber()))
+        .catch(handleError);
+    } else {
+      // function getNum() external view returns (uint);
+      proposalContract.callStatic
+        .getNum()
+        .then((data: any) => applyTotal(data.toNumber()))
+        .catch(handleError);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    proposalContract,
+    activeAccount,
+    timestamp,
+    queryKey,
+    queryMyProposals,
+  ]);
+
+  const fetchProposalInfos = useCallback(
+    async (ids: any[]): Promise<ProposalInfo[]> => {
+      if (!proposalContract || !multicallContract) {
+        return [];
+      }
+      const proposalIds = ids
+        .map((id) => id.toNumber())
+        .sort((id0: number, id1: number) => id1 - id0);
+      const calls: CallMulticallAggregateContractCall[] = proposalIds.map(
+        (proposalId: number) => ({
+          contract: proposalContract,
+          functionName: 'getInfo',
+          params: [proposalId],
+        }),
+      );
+      await SyncCallMulticallAggregate(multicallContract, calls);
+      return calls.map((call) => formatProposalInfo(call.result));
+    },
+    [proposalContract, multicallContract],
+  );
+
+  const loadPage = useCallback(
+    async (ids: any[], requestId: number) => {
+      const isCurrent = () => requestId === requestIdRef.current;
+      if (ids.length === 0) {
+        if (isCurrent()) {
+          setProposalInfos([]);
+          setLoading(false);
+          setPageError(undefined);
+        }
+        return;
+      }
+      try {
+        const infos = await fetchProposalInfos(ids);
+        if (!isCurrent()) {
           return;
         }
-        // function getNum() external view returns (uint);
-        proposalContract.callStatic.getNum()
-          .then(data => {
-            setPagination({
-              total: data.toNumber(),
-              pageSize: Proposals_Page_Size,
-              current: 1,
-              pageSizeOptions: []
-            })
-          })
+        setProposalInfos(infos);
+        setLoading(false);
+        setPageError(undefined);
+      } catch (error) {
+        if (isCurrent()) {
+          setLoading(false);
+          setPageError(errorMessage(error));
+        }
       }
-    }
-  }, [proposalContract, activeAccount, timestamp, queryKey]);
+    },
+    [fetchProposalInfos],
+  );
 
   useEffect(() => {
-    if (pagination && proposalContract && multicallContract) {
-      const { pageSize, current, total } = pagination;
-      if (current && pageSize && total && total > 0) {
-        //////////////////// 逆序 ////////////////////////
-        let position = total - (pageSize * current);
-        let offset = pageSize;
-        if (position < 0) {
-          offset = pageSize + position;
-          position = 0;
-        }
-        /////////////////////////////////////////////////
-        setLoading(true);
-        if (queryMyProposals) {
-          //  function getMines(uint _start, uint _count) external view returns (uint[] memory);
-          proposalContract.callStatic.getMines(activeAccount, position, offset)
-            .then((proposalIds: any) => {
-              multicallGetProposalInfoByIds(proposalIds)
-            });
-        } else {
-          // function getAll(uint _start, uint _count) external view returns (uint[] memory);
-          proposalContract.callStatic.getAll(position, offset)
-            .then((proposalIds: any) => {
-              multicallGetProposalInfoByIds(proposalIds)
-            });
-        }
-      } else {
-        setProposalInfos(undefined);
-      }
+    if (!pagination || !proposalContract || !multicallContract) {
+      return;
     }
-  }, [pagination, activeAccount]);
+    const { pageSize, current, total } = pagination;
+    if (!current || !pageSize) {
+      return;
+    }
+    const pageKey = `${
+      queryMyProposals ? 'my' : 'all'
+    }:${activeAccount}:${current}:${pageSize}`;
+    const isSamePage = pageKeyRef.current === pageKey;
+    if (!isSamePage) {
+      // New page / tab / account: this is the only place that clears + spins.
+      pageKeyRef.current = pageKey;
+      setProposalInfos([]);
+      setPageError(undefined);
+      setLoading(true);
+    }
+    if (total === undefined) {
+      // Total is still loading; the count effect will bump refreshToken.
+      return;
+    }
+    if (total === 0) {
+      requestIdRef.current += 1;
+      setProposalInfos([]);
+      setLoading(false);
+      setPageError(undefined);
+      return;
+    }
 
-  const multicallGetProposalInfoByIds = useCallback((_proposalIds: any) => {
-    if (multicallContract && proposalContract) {
-      const proposalIds = _proposalIds.map((_id: any) => _id.toNumber()).sort((id0: number, id1: number) => id1 - id0)
-      // function getInfo(uint _id) external view returns (ProposalInfo memory);
-      const fragment = proposalContract.interface.getFunction("getInfo")
-      const calls = proposalIds.map((proposalId: any) => [
-        proposalContract.address,
-        proposalContract.interface.encodeFunctionData(fragment, [proposalId])
-      ])
-      multicallContract.callStatic.aggregate(calls)
-        .then(data => {
-          const proposalInfos = data[1].map((raw: string) => {
-            const _proposalInfo = proposalContract.interface.decodeFunctionResult(fragment, raw)[0];
-            return formatProposalInfo(_proposalInfo);
-          })
-          setProposalInfos(proposalInfos);
-          setLoading(false);
-        })
-    }
-  }, [multicallContract, proposalContract]);
+    // Reverse window keeps the newest IDs on the first page.
+    const position = Math.max(0, total - pageSize * current);
+    const offset = pageSize + Math.min(0, total - pageSize * current);
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+    const handleError = (error: unknown) => {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+        setPageError(errorMessage(error));
+      }
+    };
+    const idsCall = queryMyProposals
+      ? proposalContract.callStatic.getMines(activeAccount, position, offset)
+      : proposalContract.callStatic.getAll(position, offset);
+    idsCall
+      .then((ids: any) => loadPage(ids, requestId))
+      .catch(handleError);
+  }, [
+    pagination,
+    refreshToken,
+    activeAccount,
+    proposalContract,
+    multicallContract,
+    loadPage,
+    queryMyProposals,
+  ]);
 
   const columns: ColumnsType<ProposalInfo> = [
     {
@@ -285,30 +391,58 @@ export default ({
   ];
 
   const doSearch = useCallback(async () => {
-    if (proposalContract && queryKey) {
-      const id = Number(queryKey);
-      if (id && id > 0) {
-        setLoading(true);
-        const proposalInfo = formatProposalInfo(await proposalContract.callStatic.getInfo(id));
-        if (id == proposalInfo.id) {
-          setProposalInfos([proposalInfo]);
-          setPagination(undefined);
-          setLoading(false);
-        } else {
-          setQueryKeyError(t("wallet_proposals_id") + " " + t("notExist"))
-          setProposalInfos([]);
-          setPagination(undefined);
-          setLoading(false);
-        }
-      } else {
-        setQueryKeyError(t("enter_correct") + t("wallet_proposals_id"));
-      }
-
+    if (!proposalContract || !queryKey) {
+      return;
     }
-  }, [proposalContract, queryKey]);
+    const searchKey = `search:${queryKey}:${activeAccount}`;
+    const isSamePage = pageKeyRef.current === searchKey;
+    const startRequest = () => {
+      // Same search key: keep the current data and refresh silently.
+      if (!isSamePage) {
+        pageKeyRef.current = searchKey;
+        setProposalInfos([]);
+        setPageError(undefined);
+        setLoading(true);
+      }
+      const requestId = requestIdRef.current + 1;
+      requestIdRef.current = requestId;
+      return requestId;
+    };
+    const id = Number(queryKey);
+    if (!id || id <= 0) {
+      setQueryKeyError(t('enter_correct') + t('wallet_proposals_id'));
+      return;
+    }
+    const requestId = startRequest();
+    try {
+      const raw = await proposalContract.callStatic.getInfo(id);
+      if (requestId !== requestIdRef.current) {
+        return;
+      }
+      const proposalInfo = formatProposalInfo(raw);
+      if (id === proposalInfo.id) {
+        setProposalInfos([proposalInfo]);
+        setPagination(undefined);
+        setLoading(false);
+        setPageError(undefined);
+        setQueryKeyError(undefined);
+      } else {
+        setProposalInfos([]);
+        setPagination(undefined);
+        setQueryKeyError(t('wallet_proposals_id') + ' ' + t('notExist'));
+        setLoading(false);
+        setPageError(undefined);
+      }
+    } catch (error) {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+        setPageError(errorMessage(error));
+      }
+    }
+  }, [proposalContract, queryKey, activeAccount, t]);
 
+  doSearchRef.current = doSearch;
 
-  const readedProposalIds = useReadedProposalIds();
 
   return <>
 
@@ -330,8 +464,17 @@ export default ({
       </Row>
     }
 
-    <Table loading={loading} onChange={(pagination) => {
-      const { current, pageSize, total } = pagination;
+    {pageError && (
+      <Alert
+        style={{ marginBottom: '16px' }}
+        type='error'
+        showIcon
+        message={pageError}
+      />
+    )}
+
+    <Table loading={loading} onChange={(nextPagination) => {
+      const { current, pageSize, total } = nextPagination;
       setPagination({
         current, pageSize, total,
         pageSizeOptions: []

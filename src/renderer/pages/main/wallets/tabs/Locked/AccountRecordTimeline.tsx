@@ -26,8 +26,7 @@ const { Text } = Typography;
 
 export const GROUP_PAGE_SIZE = 16;
 // Any batch add-lock-days operation is limited to this many records.
-export const MAX_BATCH_SELECT = 80;
-const MAX_BATCH_SELECT_MESSAGE = '最多支持80个锁仓记录进行批量追加锁仓。';
+export const MAX_BATCH_SELECT = 100;
 
 const groupColor = (group: UnlockGroup) => {
   if (group.unlocked) return 'green';
@@ -113,7 +112,7 @@ export default function AccountRecordTimeline({
     }
     const selected = selectedIdSet.has(record.id);
     if (!selected && effectiveSelectedIds.length >= MAX_BATCH_SELECT) {
-      message.warning(MAX_BATCH_SELECT_MESSAGE);
+      message.warning(t('wallet_batch_max_selection'));
       return;
     }
     updateSelection([record.id], !selected);
@@ -218,7 +217,7 @@ export default function AccountRecordTimeline({
                           (id) => !selectedIdSet.has(id),
                         );
                         if (selectableIds.length > remaining) {
-                          message.warning(MAX_BATCH_SELECT_MESSAGE);
+                          message.warning(t('wallet_batch_max_selection'));
                         }
                         updateSelection(
                           selectableIds.slice(0, Math.max(0, remaining)),

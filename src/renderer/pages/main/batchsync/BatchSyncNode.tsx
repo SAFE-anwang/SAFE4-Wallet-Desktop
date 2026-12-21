@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import SyncNode from "./SyncNode";
 import { CheckCircleFilled, CloseCircleFilled, CloseCircleOutlined, CloseCircleTwoTone, DeleteOutlined, EditOutlined, EditTwoTone, SyncOutlined } from "@ant-design/icons";
 import useMasternodesForCreator from "../../../hooks/useMasternodesForCreator";
-import { RenderNodeState } from "../supernodes/Supernodes";
+import { RenderNodeState } from "../supernodes/NodeState";
 import { SSH2ConnectConfig } from "../../../../main/SSH2Ipc";
 import BatchSSHCheck, { NodeSSHConfigValidateCheckResult } from "./BatchSSHCheck";
 import { SSHCheckResult, SSHCheckStatus } from "../../../hooks/useBatchSSHCheck";

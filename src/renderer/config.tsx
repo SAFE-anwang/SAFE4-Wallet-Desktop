@@ -48,6 +48,12 @@ export const MiniChefV2: { [chainId in Safe4NetworkChainId]: string } = {
   [Safe4NetworkChainId.Mainnet]: "",
 }
 
+// SRC20 LockFactory 合约地址
+export const SRC20LockFactory: { [chainId in Safe4NetworkChainId]: string } = {
+  [Safe4NetworkChainId.Testnet]: "0x4f203092FB68732D8484c099a72dDc5a195f26f9",
+  [Safe4NetworkChainId.Mainnet]: "0x6A6dFAF83cc1741FE08A9EFDea596dEad68f7420",
+}
+
 export const DAppManager: { [chainId in Safe4NetworkChainId]: string } = {
   [Safe4NetworkChainId.Testnet]: "0x4C85a0888Fa40a959Ee31DFEc916475eB64931F7",
   [Safe4NetworkChainId.Mainnet]: "0x7A3cec37f4975CD2f3cccBfd25e85D568a716Ce7",
@@ -114,9 +120,4 @@ const Config = {
     Default_Web3_ChainId: Safe4_Network_Config.Mainnet.chainId,
   }
 }
-export default Config["mainnet"]
-
-
-
-
-
+export default Config["testnet"]

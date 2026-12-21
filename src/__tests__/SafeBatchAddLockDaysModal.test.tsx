@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CurrencyAmount, JSBI } from '@uniswap/sdk';
-import BatchAddLockDays from '../renderer/pages/main/wallets/tabs/Locked/addLockDays/BatchAddLockDays';
+import SafeBatchAddLockDaysModal from '../renderer/pages/main/wallets/tabs/Locked/addLockDays/SafeBatchAddLockDaysModal';
 import { AccountRecord } from '../renderer/structs/AccountManager';
 
 let mockProvider: any;
@@ -38,13 +38,31 @@ jest.mock('../renderer/pages/components/Safescan', () => ({
   default: ({ url }: any) => <span data-testid="safescan">{url}</span>,
 }));
 jest.mock('@ant-design/icons', () => ({
+  ApartmentOutlined: () => <span data-testid="master-node-icon" />,
+  ClusterOutlined: () => <span data-testid="super-node-icon" />,
+  ContainerOutlined: () => <span data-testid="vote-icon" />,
   LockOutlined: () => <span data-testid="lock-icon" />,
   SyncOutlined: () => <span data-testid="sync-icon" />,
   CheckCircleFilled: () => <span data-testid="ok-icon" />,
   CloseCircleFilled: () => <span data-testid="error-icon" />,
 }));
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) => {
+      if (key === 'days') {
+        return '天';
+      }
+      if (key === 'wallet_unlocked') {
+        return '已解锁';
+      }
+      return key;
+    },
+  }),
+}));
+jest.mock('../renderer/hooks/useSupernodeAddresses', () => () => []);
+jest.mock('../renderer/pages/components/TokenLogo', () => ({
+  __esModule: true,
+  default: () => null,
 }));
 jest.mock('antd', () => {
   const React = require('react');
@@ -152,7 +170,7 @@ const renderModal = (
   linear = false,
 ) =>
   render(
-    <BatchAddLockDays
+    <SafeBatchAddLockDaysModal
       open
       accountRecords={accountRecords}
       onClose={onClose}
@@ -174,9 +192,7 @@ test('renders the lock status colors and the locked amount layout', () => {
       .getByText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
       .getAttribute('data-type'),
   ).toBe('secondary');
-  expect(
-    document.querySelector('[data-tooltip="解锁高度: 2000"]'),
-  ).toBeTruthy();
+  expect(document.querySelector('[data-tooltip="2000"]')).toBeTruthy();
   expect(screen.getByText('1.000000 SAFE').getAttribute('data-type')).toBe(
     null,
   );
@@ -184,6 +200,13 @@ test('renders the lock status colors and the locked amount layout', () => {
     null,
   );
   expect(screen.getAllByTestId('lock-icon')).toHaveLength(1);
+  expect(screen.getByTestId('modal-title').textContent).toBe(
+    'wallet_batch_addLockDay',
+  );
+  fireEvent.change(screen.getByTestId('days'), {
+    target: { value: '30' },
+  });
+  expect(screen.getAllByText('+30 天')).toHaveLength(2);
 });
 
 test('broadcasts every record, keeps the modal open and shows each hash', async () => {
@@ -262,7 +285,7 @@ test('linear mode multiplies the base days by the record position', async () => 
   const onClose = jest.fn();
   renderModal([record(1), record(2), record(3)], onClose, true);
   expect(screen.getByTestId('modal-title').textContent).toBe(
-    '追加线性锁仓天数',
+    'wallet_batch_addLockDay_linear',
   );
   fireEvent.change(screen.getByTestId('days'), { target: { value: '30' } });
   expect(screen.getByText('+30 天')).toBeTruthy();
@@ -289,7 +312,7 @@ test('linear mode rejects a base that exceeds the per record limit', () => {
 
 test('a fixed preset locks the input and sends the same days for every record', async () => {
   render(
-    <BatchAddLockDays
+    <SafeBatchAddLockDaysModal
       open
       accountRecords={[record(1), record(2)]}
       onClose={jest.fn()}
@@ -299,6 +322,7 @@ test('a fixed preset locks the input and sends the same days for every record', 
   const input = screen.getByTestId('days') as HTMLInputElement;
   expect(input.value).toBe('360');
   expect(input.disabled).toBe(true);
+  expect(screen.getAllByText('+360 天')).toHaveLength(2);
   fireEvent.click(screen.getByText('确认批量追加'));
   await waitFor(() =>
     expect(screen.getByTestId('progress').textContent).toBe('2/2'),
@@ -311,7 +335,7 @@ test('a fixed preset locks the input and sends the same days for every record', 
 
 test('a linear preset starts at 360 and grows by 30 per record', async () => {
   render(
-    <BatchAddLockDays
+    <SafeBatchAddLockDaysModal
       open
       accountRecords={[record(1), record(2), record(3)]}
       onClose={jest.fn()}
