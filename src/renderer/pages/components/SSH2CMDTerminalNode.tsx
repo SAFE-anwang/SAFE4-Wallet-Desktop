@@ -7,6 +7,7 @@ import { useApplicationPassword } from "../../state/application/hooks";
 import AddressComponent from "./AddressComponent";
 import { CloseCircleTwoTone, LoadingOutlined } from "@ant-design/icons";
 import { DateTimeFormat } from "../../utils/DateUtils";
+import { MIN_FREE_DISK_GB } from "../../utils/NodeSyncConstants";
 import { useWeb3React } from "@web3-react/core";
 import { Safe4_Network_Config, Safe4NetworkChainId } from "../../config";
 import { useTranslation } from "react-i18next";
@@ -396,10 +397,175 @@ export default ({
       () => console.log(""),
     )
 
+    let diskUsageDescription = "检查服务器磁盘空间使用情况";
+    const CMD_getDiskUsedSpace: CommandState = new CommandState(
+      inputParams.host, nodeAddress,
+      `df -hP . | awk 'NR==2 {print $3"/"$2, $5}'`,
+      (data) => {
+        const usage = data.trim();
+        console.log("CMD_getDiskUsedSpace:", usage);
+        const usedPercentText = usage.split(/\s+/).pop() || "";
+        const usedPercent = parseInt(usedPercentText.replace("%", ""), 10);
+        if (!Number.isFinite(usedPercent)) {
+          console.error("CMD_getDiskUsedSpace: 无法解析磁盘空间信息");
+          diskUsageDescription = "磁盘使用情况 无法解析";
+          return false;
+        }
+        diskUsageDescription = `磁盘使用情况 ${usage}`;
+        return true;
+      },
+      () => console.log(""),
+      () => console.log("")
+    );
+
+    let diskAvailableDescription = "未知";
+    const CMD_getDiskAvailable: CommandState = new CommandState(
+      inputParams.host, nodeAddress,
+      `df -Pk . | awk 'NR==2 {print $4}'`,
+      (data) => {
+        const availableKb = Number(data.trim());
+        if (!Number.isFinite(availableKb)) {
+          diskAvailableDescription = "未知";
+          return false;
+        }
+        diskAvailableDescription = `${(availableKb / 1024 / 1024).toFixed(2)}G`;
+        return availableKb >= MIN_FREE_DISK_GB * 1024 * 1024;
+      },
+      () => console.log(""),
+      () => console.log("")
+    );
+
     if (term) {
 
       let needAttachIpc = false;
       let forceUpdateNode = false;
+
+      // 检查服务器磁盘空间使用情况;
+      updateSteps(0, diskUsageDescription);
+      await CMD_getDiskUsedSpace.execute(term);
+      updateSteps(0, diskUsageDescription);
+      let diskCheckSuccess = await CMD_getDiskAvailable.execute(term);
+      // 检查 Safe-GETH 运行的 BIN 与 数据目录;
+      await CMD_catSafe4Info.execute(term);
+      console.log({
+        _Safe4DataDir,
+        _Safe4GethPath
+      })
+
+      if (!diskCheckSuccess && !_Safe4GethPath) {
+        updateSteps(0, "", `磁盘空间不足(需要至少${MIN_FREE_DISK_GB}G),当前剩余空间 ${diskAvailableDescription},无法安装节点程序`);
+        return;
+      }
+
+      if (!diskCheckSuccess && _Safe4GethPath) {
+        updateSteps(0, "磁盘空间不足,清理区块数据释放空间");
+        const delay = (ms: number) => new Promise<void>(resolve => {
+          setTimeout(resolve, ms);
+        });
+        const _Safe4BinPath = _Safe4GethPath.lastIndexOf("/") > 0
+          ? _Safe4GethPath.substring(0, _Safe4GethPath.lastIndexOf("/"))
+          : "";
+        const _Safe4RootPath = _Safe4BinPath.lastIndexOf("/") > 0
+          ? _Safe4BinPath.substring(0, _Safe4BinPath.lastIndexOf("/"))
+          : "";
+        const _resetDataDir = _Safe4DataDir;
+        if (!_resetDataDir || _resetDataDir === "/") {
+          updateSteps(0, "", "无法确定节点数据目录,不能清理区块数据");
+          return;
+        }
+        let _ResetDataShPath = "";
+        const CMD_findResetDataSh = new CommandState(
+          inputParams.host, nodeAddress,
+          _Safe4RootPath
+            ? `if [ -f "${_Safe4RootPath}/reset_data.sh" ]; then echo "${_Safe4RootPath}/reset_data.sh"; else find "${_Safe4RootPath}" "${_resetDataDir}/.." -maxdepth 3 -type f -name reset_data.sh 2>/dev/null | head -n 1; fi`
+            : `find "${_resetDataDir}/.." -maxdepth 3 -type f -name reset_data.sh 2>/dev/null | head -n 1`,
+          (data) => {
+            const lines = data.split("\n").map(line => line.trim()).filter(line => line !== "");
+            _ResetDataShPath = lines[0] || "";
+            return _ResetDataShPath !== "";
+          },
+          () => console.log(""),
+          () => console.log("")
+        );
+        const CMD_verifyResetData = new CommandState(
+          inputParams.host, nodeAddress,
+          `if ps aux | grep monitor.sh | grep -v grep >/dev/null 2>&1; then MONITOR_KILLED=0; else MONITOR_KILLED=1; fi; ` +
+          `if ps aux | grep geth | grep -v grep >/dev/null 2>&1; then GETH_KILLED=0; else GETH_KILLED=1; fi; ` +
+          `if [ ! -e "${_resetDataDir}/geth/chaindata" ]; then CHAINDATA_REMOVED=1; else CHAINDATA_REMOVED=0; fi; ` +
+          `if [ ! -e "${_resetDataDir}/geth/triecache" ]; then TRIECACHE_REMOVED=1; else TRIECACHE_REMOVED=0; fi; ` +
+          `if ! ls -d "${_resetDataDir}"/geth/fastcache* >/dev/null 2>&1; then FASTCACHE_REMOVED=1; else FASTCACHE_REMOVED=0; fi; ` +
+          `echo "monitor_killed=$MONITOR_KILLED geth_killed=$GETH_KILLED chaindata_removed=$CHAINDATA_REMOVED triecache_removed=$TRIECACHE_REMOVED fastcache_removed=$FASTCACHE_REMOVED"`,
+          (data) => {
+            const result = data.trim();
+            console.log("CMD_verifyResetData:", result);
+            return /monitor_killed=1\s+geth_killed=1\s+chaindata_removed=1\s+triecache_removed=1\s+fastcache_removed=1/.test(result);
+          },
+          () => console.log(""),
+          () => console.log("")
+        );
+        const waitResetDataVerified = async (maxTry: number) => {
+          let verified = await CMD_verifyResetData.execute(term);
+          let tryCount = 0;
+          while (!verified && tryCount < maxTry) {
+            await delay(1000);
+            verified = await CMD_verifyResetData.execute(term);
+            tryCount++;
+          }
+          return verified;
+        };
+        let resetSuccess = false;
+        const CMD_findResetDataSh_success = await CMD_findResetDataSh.execute(term);
+        if (CMD_findResetDataSh_success) {
+          updateSteps(0, `找到 reset_data.sh: ${_ResetDataShPath},正在清理区块数据`);
+          const CMD_execResetData = new CommandState(
+            inputParams.host, nodeAddress,
+            `cd "$(dirname "${_ResetDataShPath}")" && bash "${_ResetDataShPath}" && echo "RESET_DATA_SUCCESS" || echo "RESET_DATA_FAILED"`,
+            (data) => data.includes("RESET_DATA_SUCCESS"),
+            () => console.log(""),
+            () => console.log("")
+          );
+          resetSuccess = await CMD_execResetData.execute(term);
+          if (resetSuccess) {
+            resetSuccess = await waitResetDataVerified(5);
+          }
+        } else {
+          updateSteps(0, "未找到 reset_data.sh,执行内联清理");
+        }
+
+        if (!resetSuccess) {
+          updateSteps(0, "reset_data.sh 清理失败,尝试内联脚本清理区块数据.");
+          const CMD_inlineResetData = new CommandState(
+            inputParams.host, nodeAddress,
+            `pid=$(ps aux | grep monitor.sh | grep -v grep | awk '{print $2}'); ` +
+            `if [ ! -z "$pid" ]; then kill -9 $pid; fi; ` +
+            `pid=$(ps aux | grep geth | grep -v grep | awk '{print $2}'); ` +
+            `if [ ! -z "$pid" ]; then kill -9 $pid; fi; ` +
+            `rm -rf "${_resetDataDir}/geth/chaindata" "${_resetDataDir}/geth/triecache" "${_resetDataDir}"/geth/fastcache*; ` +
+            `echo "RESET_DATA_INLINE_DONE"`,
+            (data) => data.includes("RESET_DATA_INLINE_DONE"),
+            () => console.log(""),
+            () => console.log("")
+          );
+          await CMD_inlineResetData.execute(term);
+          resetSuccess = await waitResetDataVerified(5);
+        }
+
+        if (!resetSuccess) {
+          await CMD_getDiskAvailable.execute(term);
+          updateSteps(0, "", `清理区块数据失败,当前剩余空间 ${diskAvailableDescription},无法释放磁盘空间`);
+          return;
+        }
+
+        updateSteps(0, "清理完成,重新检查磁盘空间");
+        await CMD_getDiskUsedSpace.execute(term);
+        updateSteps(0, diskUsageDescription);
+        diskCheckSuccess = await CMD_getDiskAvailable.execute(term);
+        if (!diskCheckSuccess) {
+          updateSteps(0, "", `清理区块数据后磁盘空间仍不足${MIN_FREE_DISK_GB}G,当前剩余空间 ${diskAvailableDescription},无法安装节点程序`);
+          return;
+        }
+      }
+
       updateSteps(0, t("ssh2_connect_exeucte_steps_checksafe4running"));
       try {
         _Safe4MD5Sum = JSON.parse((await (await fetch(DEFAULT_CONFIG.Safe4FileMD5)).text()).trim()).md5;
