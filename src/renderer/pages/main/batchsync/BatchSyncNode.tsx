@@ -296,7 +296,7 @@ export default ({
                 data,
                 chainId,
               };
-              tx = await EstimateTx(activeAccount, chainId, tx, provider);
+              tx = await EstimateTx(activeAccount, chainId, tx, provider , {doubleGasLimit: true});
               const { signedTx, error } = await window.electron.wallet.signTransaction(
                 activeAccount,
                 tx
@@ -348,7 +348,7 @@ export default ({
                 data,
                 chainId,
               };
-              tx = await EstimateTx(activeAccount, chainId, tx, provider);
+              tx = await EstimateTx(activeAccount, chainId, tx, provider , {doubleGasLimit: true});
               const { signedTx, error } = await window.electron.wallet.signTransaction(
                 activeAccount,
                 tx
