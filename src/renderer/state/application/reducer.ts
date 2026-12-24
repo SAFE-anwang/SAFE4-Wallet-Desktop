@@ -166,8 +166,8 @@ const initialState: IApplicationState = {
   SlippageTolerance: "0.005",
   platform: "",
   WalletUpdate: {
-    currentVersion: "2.0.9",
-    currentVersionCode: 106,
+    currentVersion: "2.0.10",
+    currentVersionCode: 107,
     ignore: false
   },
   sshConfigMap: {}
